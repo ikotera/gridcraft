@@ -1,7 +1,7 @@
 # GridCraft（ikotera フォーク）計画書（PLAN）
 
 - 作成日: 2026-12-09（作業の開始は 2026-11-15。経緯は [ikotera/handover.md](ikotera/handover.md)）
-- 状態: S0 完了。R-009（Wrap Text の表示を Excel に合わせる）を受け付けた。対象のファイルを確認してから S1 として計画する（§9.2 Q4）
+- 状態: S0 完了。S1（R-009: 行の高さと Wrap Text の表示を Excel に合わせる）に着手（2026-12-10）
 - 現在の版: ikotera-v0.1.0（§10。本家の版 `Cargo.toml`（2026-12-09 時点で 0.20.0）は触らない）
 - 参照アプリ: macOS の書体の扱い（Font Book・Pages・Numbers のフォントメニュー）。表計算としての参照は本家の方針どおり Microsoft Excel
 - 参考実装: 本家 [storytold/gridcraft](https://github.com/storytold/gridcraft)（MIT OR Apache-2.0）
@@ -147,7 +147,7 @@
 | R-006 | 意図せず太字になる不具合の修正 | 高 | 完了 | S0 | 同上。OS/2 の太さと CSS の照合 |
 | R-007 | 新しいプロジェクトとして管理 | 高 | 完了 | S0 | 非公開リポジトリ `ikotera/gridcraft` |
 | R-008 | お勧めの方針（ブランチ＋merge）へ移行し、引継書を作る | 高 | 完了 | S0 | [ikotera/handover.md](ikotera/handover.md) |
-| R-009 | 同じファイルを Excel と GridCraft で開いたときの表示の違いを Excel に合わせる。特に Wrap Text で、セル D9 などが2行になるべきところ1行しか表示されない不具合 | 高 | 検討中 | S1（予定） | 2026-12-09 の作業中に WISHLIST に追記された。対象のファイルが未確認（§9.2 Q4）。原文の「9D」は D9 の意と解釈（AI の解釈。違えば戻す）。本家の規則でコードを書くエージェントは Excel を操作しない（AGENTS.md 23。§9.2 Q5） |
+| R-009 | 同じファイルを Excel と GridCraft で開いたときの表示の違い（行間の空白など）を Excel に合わせる。特に Wrap Text で、セル B20・D9 などが2行になるべきところ1行しか表示されない不具合 | 高 | 計画済 | S1 | 2026-12-10 に原文が更新された（「行間の空白」、B20 が追加、比較の画面が2枚に）。対象のブックと画面は §8.5。本家の規則でコードを書くエージェントは Excel を操作しない（AGENTS.md 23。§9.2 Q5） |
 
 ---
 
@@ -173,7 +173,7 @@ GridCraft/                       本家のワークスペースそのまま（Ca
 | Step | 内容 | 主な要望 | 完了条件 | 版 |
 |---|---|---|---|---|
 | S0 | フォーク化（ブランチ＋merge）、更新スクリプト、フォントの修正3件、PLAN・引継書 | R-001〜R-008 | 単体テスト・clippy が通り、`GridCraft Dev.app` で日本語フォントの表示・一覧・太さを確かめた【完了】 | ikotera-v0.1.0 |
-| S1（予定） | Wrap Text の折り返しの行数を Excel に合わせる | R-009 | 対象のファイルで、D9 等が Excel と同じ行数で表示される | 未計画（Q4 待ち） |
+| S1 | 行の高さの自動の見積もりと Wrap Text の描画を Excel に合わせる（§8.5） | R-009 | 対象のブックで、B20・D9 が2行で全部読め、1行の行が Excel 並みに詰まる | ikotera-v0.2.0（予定） |
 | C1（候補） | Windows の日本語フォント名（游ゴシック・ＭＳ Ｐゴシック・メイリオ等）を macOS の書体に対応付ける | ― | 日本語名を持つ xlsx が意図した書体で描画される | 未計画 |
 | C2（候補） | `Osaka` が等幅の書体で描画される件の確認と修正 | ― | §6 | 未計画 |
 | C3（候補） | 走査の省資源化（name・OS/2 の表だけを読む。今は1ファイルを丸ごと読み、AssetsV2 だけで約1 GB） | ― | 走査の時間と読み込み量を §11 で比べる | 未計画 |
@@ -190,6 +190,13 @@ GridCraft/                       本家のワークスペースそのまま（Ca
 - 確認（2026-11-15 に本家 0.19.1 の上で、2026-12-09 に移行後の 0.20.0 の上で再確認。`GridCraft Dev.app`、control channel で入力してスクリーンショットで比較）: Hiragino Sans は標準の太さで表示、太字指定で太字。Hiragino Mincho ProN・YuMincho・YuGothic・Klee・Osaka が各書体で表示。Font 欄で「ヒラギノ」「游明朝」で絞り込んで選べる。
 - 単体テスト: `cargo test -p gridcraft-ui-egui --lib fonts::`（足した3件を含む）。clippy: `cargo clippy -p gridcraft-ui-egui --all-targets --no-deps -- -D warnings`。`--no-deps` を付けるのは、手元の clippy 1.96 で本家の `gridcraft-xlsx` に既存の指摘（`nonminimal_bool`）があり、依存を含めると落ちるため（本家の問題。フォークでは直さない）。
 - 制限: 本家の全チェック（`cargo xtask ci`: wasm・layers・assets 等）はまだ流していない。
+
+### 8.5 S1 の調査（2026-12-10、指揮役）
+
+- 対象: リポジトリ直下の `医薬品台帳{ht}.xlsx` のシート「薬理学的療法 (2)」。比較の画面は直下の `image.png`（Excel）・`image_1.png`（GridCraft）。どれも個人のデータなので `.git/info/exclude` で commit から外している（本家の `.gitignore` は変えない）。
+- ブックは GridCraft で保存されたもの（`docProps/app.xml` の Application が GridCraft）。行 2〜8 等は `ht="33.75"`、行 4・9・16・20 は `ht="48"` で、どれも `customHeight` が無い。これらは GridCraft が保存時に自動の見積もりで書いた高さ（推測ではなく式から逆算: 12pt の折り返しセルで 2 行＝45px＝33.75pt、3 行＝64px＝48pt）。
+- 違い1（行間の空白）: Excel は `customHeight` の無い行を開くときに計算し直し、1行の行を既定の高さ近くまで縮める（画面の比較から。行 2〜8 と既定の行 18 が同じ高さ）。GridCraft は開くときの自動調整が「伸ばすだけ」（`open_never_shrinks_taller_auto_rows` 等の本家の試験）で、保存した高さが残る。さらに見積もり（`crates/engine/src/cmd.rs` の `wrapped_line_count` と `cmd/format/sizes.rs` の `approx_text_width`）が日本語の行を Excel より1行多く数えている（推測: 全角を 1em とし、列の幅から 6px しか引かない等）。
+- 違い2（2行目が見えない）: 上詰めの折り返しは、セルに収まりきる行だけを描く（`crates/ui-egui/src/grid/quadrant.rs` の `wrapped_text_clip`）。D9 は行の高さ 64px に対して、書体（A-OTF UD Shin Go Con80 Pr6）の1行の高さと上の余白の合計が大きく、2行目がわずかに収まらず描かれない（画面では2行目の字の上端が点のように見える）。Excel は同じ書体で、それより低い行に2行を描いている。
 
 ---
 
@@ -213,7 +220,7 @@ GridCraft/                       本家のワークスペースそのまま（Ca
 | Q1 | フォークの版を画面に常に表示するか（共通規約は常時表示を求める） | ウィンドウのタイトルに付ける／About だけ／表示しない | タイトルの末尾に付ける（本家のファイルを1か所だけ変える）。それまでは `GridCraftForkVersion` と更新スクリプトの出力で確かめる |
 | Q2 | Hiragino Sans の標準の太さ | W4（CSS の照合どおり、今の実装）／W3（macOS の慣習） | W4 のまま。違和感があれば W3 にする |
 | Q3 | 修正を本家へ送るか | 送る（PR #974 へのコメント・新しい PR）／送らない | 送る。差分が減り、取り込みの衝突も減る。送るときは本家の AGENTS.md（claim・テスト・PR の書式）に従う |
-| Q4 | R-009 の対象のファイル | 利用者が xlsx の場所を示す／GridCraft で再現する最小のファイルを作る | 実物のファイル（またはその複製）の場所を教えてもらう。個人の内容を含むのでリポジトリには入れず、コードで再現する試験のブックを作る。2026-12-09 に Excel の画面（ブック「医薬品台帳{ht}」のシート「薬理学的療法 (2)」、倍率 120%、書体 A-OTF UD Shin Go）を受け取り、`plan/excel/screenshots/r-009-excel-wrap-text.png` に置いた（`plan/` は gitignore。Microsoft の画面と個人の内容なので commit しない）。D9・G16 が2行で表示されている。xlsx の場所は未確認 |
+| Q4 | R-009 の対象のファイル | ― | 解決（2026-12-10）: 利用者がリポジトリ直下に置いた（§8.5）。以前の画面は `plan/excel/screenshots/` |
 | Q5 | Excel との比べ方（本家の規則 23: コードを書くエージェントは Excel を操作しない・その中身を読まない） | 利用者が Excel の画面を撮って渡す／Excel を操作する別のエージェントが振る舞いの仕様だけを書く | 利用者が撮った画面を使う（Q4 の画像を受け取り済み）。追加の比較が要るときも利用者に撮ってもらう |
 
 ---
@@ -269,3 +276,4 @@ GridCraft/                       本家のワークスペースそのまま（Ca
 |---|---|
 | 2026-12-09 | 初版作成（パッチファイル方式から、非公開リポジトリ＋ブランチ＋merge の方式へ移行） |
 | 2026-12-09 | R-009 を転記。本家 0.20.0 での確認と計測を追記 |
+| 2026-12-10 | R-009 の原文の更新を転記。原因を調べ S1 を計画（§8.5） |
