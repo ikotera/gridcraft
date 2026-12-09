@@ -16,11 +16,11 @@
 
 | 項目 | 状態 |
 |---|---|
-| 版 | `ikotera-v0.1.0`（本家 `4d18aaad`＝本家 0.19.1 の main の上に独自コミット2つ） |
+| 版 | `ikotera-v0.1.0`（本家 `4d18aaad`＝本家 0.20.0 の main の上に独自コミット2つ） |
 | 独自の修正 | ① インストール済みフォントの走査を開始（`f9bc61e5`）② AssetsV2 のフォント・Font 欄の一覧・太さの照合（`d1d656d8`）。一覧は `git log --oneline --no-merges main..ikotera/main` |
 | 入っているアプリ | `/Applications/GridCraft Dev.app`（フォーク版、ad-hoc 署名、ID `ai.storyteller.gridcraft.dev`）と `/Applications/GridCraft.app`（公式配布版。触らない） |
 | 本家の状況 | 走査の不具合は本家 issue #3032・PR #974（2026-10-13 作成、未マージ、本家の main と衝突中）。AssetsV2 と太さの問題は本家に報告が無い |
-| 次の作業の候補 | PLAN §8.2 の C1〜C5（日本語のフォント名の対応付けなど）。利用者の要望待ち |
+| 次の作業 | R-009（Wrap Text の折り返しの行数を Excel に合わせる）。対象のファイルと Excel の画面を利用者に確認してから（PLAN §9.2 Q4・Q5）。ほかの候補は PLAN §8.2 の C1〜C5 |
 
 ## 3. 置き場所
 
@@ -57,7 +57,7 @@ gridcraft-update
 
 - 中で行うこと: `ikotera/main` 上で未コミットの変更が無いか確認 → `upstream` と `origin` を fetch → `main` を本家に早送りして `origin` へ push → `ikotera/main` に `main` を merge して push → craft-fonts を固定の版に → `packaging/macos/package.sh --arch aarch64`（本家のパッケージ化スクリプト）→ `GridCraft Dev.app` に名前と ID を変えて ad-hoc 署名し直し → 古い Dev 版をゴミ箱へ移して入れ替え。
 - 選択肢: `--no-sync`（取り込まずに今のブランチをビルド）、`--no-install`、`--run --sample sales`（最後に起動）。
-- かかる時間（実測）: 差分ビルドで約2分半、空の target から約6〜7分。
+- かかる時間（実測）: 差分ビルドで約2分半、空の target から約6〜7分、本家の版が上がった回は約11分（ほぼ全体の再ビルド）。
 - 止まる条件: `ikotera/main` 以外のブランチ、未コミットの変更、merge の衝突、`GridCraft Dev` が起動中。
 
 ### 5.2 本家の取り込みで衝突したとき
@@ -93,8 +93,10 @@ CLI=~/Github/GridCraft/target/aarch64-apple-darwin/release/gridcraft-cli
 $CLI send 7979 engine.execute '{"command":"cell.set","params":{"cell":"A20","input":"Hiragino Sans: 永和の国語 あいう"}}'
 $CLI send 7979 engine.execute '{"command":"home.fontName","params":{"range":"A20","name":"Hiragino Sans"}}'
 $CLI send 7979 engine.execute '{"command":"home.fontSize","params":{"range":"A20","size":18}}'
-$CLI send 7979 ui.screenshot '{"path":"/tmp/shot.png"}'
+$CLI send 7979 ui.screenshot "{\"path\":\"$HOME/Documents/ArtCraft/Agents/GridCraft/shot.png\"}"
 ```
+
+- 本家 0.20.0 から、`ui.screenshot` の保存先は automation の書き込み先（既定 `~/Documents/ArtCraft/Agents/GridCraft`）の中に限られる。`/tmp` 等は `automation path rejected` で拒まれる。撮った画像は確かめたら消す。
 
 - 画像は 2880×1800（Retina の2倍）。A18〜A30 あたりは標本のブックで空いていて見やすい。Font 欄はおよそ論理座標 (192, 80) で、`ui.click` で開いて `ui.text` で絞り込める。
 - 使い終わったら自分が起動したプロセスだけを終わらせる（`pkill -f "GridCraft Dev.app/Contents/MacOS/GridCraft --sample sales --control 7979"`）。保存を求められる変更は保存しない。
@@ -132,7 +134,7 @@ git push origin ikotera/main --follow-tags
 ### 2026-12-09
 
 7. **パッチ方式の破綻（事実）**: 本家で `ribbon/home.rs` が変わり、2つ目のパッチが当たらなくなっていた。スクリプトは警告だけ出してパッチなしでビルドを続けるため、直近の `GridCraft Dev.app` には AssetsV2・一覧・太さの修正が入っていなかった可能性がある（推測。どの回のビルドからかは未確認）。1つ目のパッチがクローンに当たったまま残っていたこともあった（原因は未確認。中断の可能性）。
-8. **移行**: 利用者の選択で、非公開リポジトリ `ikotera/gridcraft` を作り、`main`（本家の写し）＋`ikotera/main`（作業）＋自動 merge の形に移した。2つのパッチは3方向マージで本家の最新（`4d18aaad`）に当て直し、それぞれ1コミットにした。`dotfiles/bin/patches/` は廃止し、更新スクリプトの本体をこのリポジトリの `ikotera/update.sh` に移した。
+8. **移行**: 本家は 0.20.0 に上がっていた。利用者の選択で、非公開リポジトリ `ikotera/gridcraft` を作り、`main`（本家の写し）＋`ikotera/main`（作業）＋自動 merge の形に移した。2つのパッチは3方向マージで本家の最新（`4d18aaad`）に当て直し、それぞれ1コミットにした。`dotfiles/bin/patches/` は廃止し、更新スクリプトの本体をこのリポジトリの `ikotera/update.sh` に移した。
 
 ## 7. 注意点
 
@@ -153,3 +155,4 @@ git push origin ikotera/main --follow-tags
 | 版の画面表示 | 共通規約は常時表示を求めるが未実装 | PLAN §9.2 Q1 |
 | 本家への還元 | PR #974 へのコメント、AssetsV2・太さの新しい PR | PLAN §9.2 Q3 |
 | knowledge-base への distill | PLAN §12 の「候補」4件が未 distill | PLAN §12 |
+| R-009 Wrap Text の表示 | 作業中に WISHLIST に追記された新しい要望。未着手 | PLAN §7.3・§9.2 Q4・Q5 |

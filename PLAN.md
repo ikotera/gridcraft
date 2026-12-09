@@ -1,8 +1,8 @@
 # GridCraft（ikotera フォーク）計画書（PLAN）
 
 - 作成日: 2026-12-09（作業の開始は 2026-11-15。経緯は [ikotera/handover.md](ikotera/handover.md)）
-- 状態: S0 完了。次のステップは未計画（§8.2 の候補から利用者の要望で選ぶ）
-- 現在の版: ikotera-v0.1.0（§10。本家の版 `Cargo.toml` は 0.19.1 のまま触らない）
+- 状態: S0 完了。R-009（Wrap Text の表示を Excel に合わせる）を受け付けた。対象のファイルを確認してから S1 として計画する（§9.2 Q4）
+- 現在の版: ikotera-v0.1.0（§10。本家の版 `Cargo.toml`（2026-12-09 時点で 0.20.0）は触らない）
 - 参照アプリ: macOS の書体の扱い（Font Book・Pages・Numbers のフォントメニュー）。表計算としての参照は本家の方針どおり Microsoft Excel
 - 参考実装: 本家 [storytold/gridcraft](https://github.com/storytold/gridcraft)（MIT OR Apache-2.0）
 
@@ -147,6 +147,7 @@
 | R-006 | 意図せず太字になる不具合の修正 | 高 | 完了 | S0 | 同上。OS/2 の太さと CSS の照合 |
 | R-007 | 新しいプロジェクトとして管理 | 高 | 完了 | S0 | 非公開リポジトリ `ikotera/gridcraft` |
 | R-008 | お勧めの方針（ブランチ＋merge）へ移行し、引継書を作る | 高 | 完了 | S0 | [ikotera/handover.md](ikotera/handover.md) |
+| R-009 | 同じファイルを Excel と GridCraft で開いたときの表示の違いを Excel に合わせる。特に Wrap Text で、セル D9 などが2行になるべきところ1行しか表示されない不具合 | 高 | 検討中 | S1（予定） | 2026-12-09 の作業中に WISHLIST に追記された。対象のファイルが未確認（§9.2 Q4）。原文の「9D」は D9 の意と解釈（AI の解釈。違えば戻す）。本家の規則でコードを書くエージェントは Excel を操作しない（AGENTS.md 23。§9.2 Q5） |
 
 ---
 
@@ -157,7 +158,7 @@
 ### 8.1 構成
 
 ```text
-GridCraft/                       本家のワークスペースそのまま（Cargo.toml の版 0.19.1 は本家のもの）
+GridCraft/                       本家のワークスペースそのまま（Cargo.toml の版は本家のもの）
 ├── crates/ui-egui/src/fonts.rs  フォントの走査・太さ・一覧（独自の修正の中心）
 ├── crates/ui-egui/src/app/fonts.rs     走査の開始
 ├── crates/ui-egui/src/ribbon/home.rs   Font 欄の一覧
@@ -172,6 +173,7 @@ GridCraft/                       本家のワークスペースそのまま（Ca
 | Step | 内容 | 主な要望 | 完了条件 | 版 |
 |---|---|---|---|---|
 | S0 | フォーク化（ブランチ＋merge）、更新スクリプト、フォントの修正3件、PLAN・引継書 | R-001〜R-008 | 単体テスト・clippy が通り、`GridCraft Dev.app` で日本語フォントの表示・一覧・太さを確かめた【完了】 | ikotera-v0.1.0 |
+| S1（予定） | Wrap Text の折り返しの行数を Excel に合わせる | R-009 | 対象のファイルで、D9 等が Excel と同じ行数で表示される | 未計画（Q4 待ち） |
 | C1（候補） | Windows の日本語フォント名（游ゴシック・ＭＳ Ｐゴシック・メイリオ等）を macOS の書体に対応付ける | ― | 日本語名を持つ xlsx が意図した書体で描画される | 未計画 |
 | C2（候補） | `Osaka` が等幅の書体で描画される件の確認と修正 | ― | §6 | 未計画 |
 | C3（候補） | 走査の省資源化（name・OS/2 の表だけを読む。今は1ファイルを丸ごと読み、AssetsV2 だけで約1 GB） | ― | 走査の時間と読み込み量を §11 で比べる | 未計画 |
@@ -185,7 +187,7 @@ GridCraft/                       本家のワークスペースそのまま（Ca
 ### 8.4 S0 の詳細
 
 - 経緯と確かめたことは [ikotera/handover.md](ikotera/handover.md) の「経緯」に時系列で書いた。
-- 確認（2026-11-15、`GridCraft Dev.app`、control channel で入力してスクリーンショットで比較）: Hiragino Sans は標準の太さで表示、太字指定で太字。Hiragino Mincho ProN・YuMincho・YuGothic・Klee・Osaka が各書体で表示。Font 欄で「ヒラギノ」「游明朝」で絞り込んで選べる。
+- 確認（2026-11-15 に本家 0.19.1 の上で、2026-12-09 に移行後の 0.20.0 の上で再確認。`GridCraft Dev.app`、control channel で入力してスクリーンショットで比較）: Hiragino Sans は標準の太さで表示、太字指定で太字。Hiragino Mincho ProN・YuMincho・YuGothic・Klee・Osaka が各書体で表示。Font 欄で「ヒラギノ」「游明朝」で絞り込んで選べる。
 - 単体テスト: `cargo test -p gridcraft-ui-egui --lib fonts::`（足した3件を含む）。clippy: `cargo clippy -p gridcraft-ui-egui --all-targets --no-deps -- -D warnings`。`--no-deps` を付けるのは、手元の clippy 1.96 で本家の `gridcraft-xlsx` に既存の指摘（`nonminimal_bool`）があり、依存を含めると落ちるため（本家の問題。フォークでは直さない）。
 - 制限: 本家の全チェック（`cargo xtask ci`: wasm・layers・assets 等）はまだ流していない。
 
@@ -211,6 +213,8 @@ GridCraft/                       本家のワークスペースそのまま（Ca
 | Q1 | フォークの版を画面に常に表示するか（共通規約は常時表示を求める） | ウィンドウのタイトルに付ける／About だけ／表示しない | タイトルの末尾に付ける（本家のファイルを1か所だけ変える）。それまでは `GridCraftForkVersion` と更新スクリプトの出力で確かめる |
 | Q2 | Hiragino Sans の標準の太さ | W4（CSS の照合どおり、今の実装）／W3（macOS の慣習） | W4 のまま。違和感があれば W3 にする |
 | Q3 | 修正を本家へ送るか | 送る（PR #974 へのコメント・新しい PR）／送らない | 送る。差分が減り、取り込みの衝突も減る。送るときは本家の AGENTS.md（claim・テスト・PR の書式）に従う |
+| Q4 | R-009 の対象のファイル | 利用者が xlsx の場所を示す／GridCraft で再現する最小のファイルを作る | 実物のファイル（またはその複製）の場所を教えてもらう。個人の内容を含むならリポジトリには入れず、コードで再現する試験のブックを作る |
+| Q5 | Excel との比べ方（本家の規則 23: コードを書くエージェントは Excel を操作しない・その中身を読まない） | 利用者が Excel の画面を撮って渡す／Excel を操作する別のエージェントが振る舞いの仕様だけを書く | 利用者に Excel のスクリーンショット（D9 の周り、列幅・行の高さ・書式が見える状態）を撮ってもらう |
 
 ---
 
@@ -220,7 +224,7 @@ GridCraft/                       本家のワークスペースそのまま（Ca
 
 | 版 | 日付 | 内容 |
 |---|---|---|
-| ikotera-v0.1.0 | 2026-12-09 | S0: フォーク化、更新スクリプト、フォントの修正3件（本家 `4d18aaad` の上） |
+| ikotera-v0.1.0 | 2026-12-09 | S0: フォーク化、更新スクリプト、フォントの修正3件（本家 `4d18aaad`＝0.20.0 の上） |
 
 ---
 
@@ -242,6 +246,7 @@ GridCraft/                       本家のワークスペースそのまま（Ca
 | 2026-11-15 | UI のクレートだけ変えたときの更新 | 同上、差分ビルド | 2分32秒〜2分38秒 |
 | 2026-11-15 | AssetsV2 のフォントを全部読む時間 | 約140ファイル・約1 GB（64 MiB 超は除外）、`cat` で読み捨て | 1.8〜2.0 秒（ファイルを読む時間だけ。走査そのものは未計測） |
 | 2026-12-09 | `GridCraft Dev.app` の大きさ | craft-fonts を組み込んだ aarch64 版 | 133 MB（公式の Universal 版は 172 MB） |
+| 2026-12-09 | 本家の版が上がった後の更新（0.19.1 → 0.20.0、ほぼ全体の再ビルド） | `gridcraft-update` の全工程 | 10分46秒（release のビルドは 10分16秒）。上限 5 分は本家の変更が少ないときの目安で、版の更新を含む回は超える |
 
 ---
 
@@ -253,6 +258,7 @@ GridCraft/                       本家のワークスペースそのまま（Ca
 | 2026-11-15 | 日本語フォントは太さを `W0`〜`W9`（Hiragino Sans）やファイルごとの `Regular`（YuGothic Medium/Bold）で表し、スタイル名からは太さが分からない。OS/2 の `usWeightClass` を使わないと、全部が 400 とみなされ、走査の順で太い書体が標準に選ばれる | S0・R-006 | 候補 |
 | 2026-11-15 | ビルド時だけ当てるパッチファイルの方式は、本家の変更で黙って当たらなくなり、修正が抜けたままビルド・入れ替えされる（実際に起きた）。中断で当たったまま残ることもある。ブランチ＋merge にして、衝突したら止める方が安全 | S0・R-008 | 候補 |
 | 2026-11-15 | macOS の `ls` は日本語のファイル名を NFD で出すので、NFC の文字列で `grep` すると一致しない（`ヒラギノ` が見つからない）。`iconv -f UTF-8-MAC -t UTF-8` を通すか `find -iname` を使う | S0 | 候補 |
+| 2026-12-09 | 本家 0.20.0 から、control channel の `ui.screenshot` などの保存先は automation の書き込み先（既定 `~/Documents/ArtCraft/Agents/GridCraft`）の中に限られる。外のパスは `automation path rejected` で拒まれる | S0 | 対象外（GridCraft 固有。引継書 §5.3 に反映） |
 | 2026-11-15 | egui のアプリは、本家の control channel（`gridcraft-cli send <port> engine.execute …`・`ui.screenshot`）でセルに文字と書体を入れて撮れば、利用者の画面を使わずにフォントの描画を比べられる | S0 | 対象外（GridCraft 固有） |
 
 ---
@@ -262,3 +268,4 @@ GridCraft/                       本家のワークスペースそのまま（Ca
 | 日付 | 内容 |
 |---|---|
 | 2026-12-09 | 初版作成（パッチファイル方式から、非公開リポジトリ＋ブランチ＋merge の方式へ移行） |
+| 2026-12-09 | R-009 を転記。本家 0.20.0 での確認と計測を追記 |
