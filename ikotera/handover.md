@@ -1,6 +1,6 @@
 # 引継書: GridCraft の ikotera フォーク
 
-- 更新日: 2026-12-09
+- 更新日: 2026-12-10
 - 対象: このリポジトリ（[ikotera/gridcraft](https://github.com/ikotera/gridcraft)、非公開）で作業するエージェントと利用者
 - 計画の正本は [PLAN.md](../PLAN.md)、要望の原文は [WISHLIST.md](../WISHLIST.md)。本書は経緯・手順・注意点をまとめた補助の文書で、食い違ったら PLAN.md を正とする
 
@@ -12,15 +12,15 @@
 
 本家 [storytold/gridcraft](https://github.com/storytold/gridcraft)（Rust 製の表計算アプリ）を利用者の Mac で使うために、本家にまだ無い**フォントの修正**を持つ非公開フォーク。`gridcraft-update` を1回実行すると、本家の最新を取り込み、ビルドして `/Applications/GridCraft Dev.app` を入れ替える。
 
-## 2. 現状（2026-12-09）
+## 2. 現状（2026-12-10）
 
 | 項目 | 状態 |
 |---|---|
-| 版 | `ikotera-v0.1.0`（本家 `4d18aaad`＝本家 0.20.0 の main の上に独自コミット2つ） |
-| 独自の修正 | ① インストール済みフォントの走査を開始（`f9bc61e5`）② AssetsV2 のフォント・Font 欄の一覧・太さの照合（`d1d656d8`）。一覧は `git log --oneline --no-merges main..ikotera/main` |
+| 版 | `ikotera-v0.2.0`（本家 0.20.0 の main の上。S0 のフォントの修正と S1 の行の高さ・折り返しの修正） |
+| 独自の修正 | ① インストール済みフォントの走査を開始（`f9bc61e5`）② AssetsV2 のフォント・Font 欄の一覧・太さの照合（`d1d656d8`）③ 折り返しの行の間隔を Excel に合わせ、行の高さを実際の折り返しで合わせる（S1、PLAN §4.4）。一覧は `git log --oneline --no-merges main..ikotera/main` |
 | 入っているアプリ | `/Applications/GridCraft Dev.app`（フォーク版、ad-hoc 署名、ID `ai.storyteller.gridcraft.dev`）と `/Applications/GridCraft.app`（公式配布版。触らない） |
 | 本家の状況 | 走査の不具合は本家 issue #3032・PR #974（2026-10-13 作成、未マージ、本家の main と衝突中）。AssetsV2 と太さの問題は本家に報告が無い |
-| 次の作業 | R-009（Wrap Text の折り返しの行数を Excel に合わせる）。対象のファイルと Excel の画面を利用者に確認してから（PLAN §9.2 Q4・Q5）。ほかの候補は PLAN §8.2 の C1〜C5 |
+| 次の作業 | R-009 を `GridCraft Dev.app` の実画面で利用者に確かめてもらう。ほかの候補は PLAN §8.2 の C1〜C5 と §6 |
 
 ## 3. 置き場所
 
@@ -136,6 +136,10 @@ git push origin ikotera/main --follow-tags
 7. **パッチ方式の破綻（事実）**: 本家で `ribbon/home.rs` が変わり、2つ目のパッチが当たらなくなっていた。スクリプトは警告だけ出してパッチなしでビルドを続けるため、直近の `GridCraft Dev.app` には AssetsV2・一覧・太さの修正が入っていなかった可能性がある（推測。どの回のビルドからかは未確認）。1つ目のパッチがクローンに当たったまま残っていたこともあった（原因は未確認。中断の可能性）。
 8. **移行**: 本家は 0.20.0 に上がっていた。利用者の選択で、非公開リポジトリ `ikotera/gridcraft` を作り、`main`（本家の写し）＋`ikotera/main`（作業）＋自動 merge の形に移した。2つのパッチは3方向マージで本家の最新（`4d18aaad`）に当て直し、それぞれ1コミットにした。`dotfiles/bin/patches/` は廃止し、更新スクリプトの本体をこのリポジトリの `ikotera/update.sh` に移した。
 
+### 2026-12-10
+
+9. **R-009（S1）**: 原因は2つ（事実）。① egui は1行を ascent＋descent＋lineGap で積み、UD新ゴコンデ80 は lineGap が 1 em あるため 12pt の1行が 32px になり、64px の行に2行目が収まらなかった。② 本家の行の高さの見積もりは全角を 1 em と数え（この書体は 0.8 em）、1行に収まる文を2行と数えていた。インストール済みの書体の折り返しを OS/2 の Windows の ascent＋descent で積み、行の高さを UI の実際の折り返しで合わせ、書体のバインド後に1回測り直すようにした（PLAN §4.4・§8.5）。オフスクリーンの描画で、1行の行が 18pt、D9・B20 が 36pt に2行とも表示されることを確かめた。
+
 ## 7. 注意点
 
 - **本家の規則**: [AGENTS.md](../AGENTS.md) は本家の写しで、パニックしない（`unwrap` 等を使わない）、`unsafe` 禁止、クリーンルーム（他社製品のコード・アセット・文言を写さない。GPL のコードを読まない）、フォントファイルをリポジトリに入れない、テストの書き方などを定めている。フォークの修正もこれに従う（本家へ送れる形を保つため）。
@@ -155,4 +159,4 @@ git push origin ikotera/main --follow-tags
 | 版の画面表示 | 共通規約は常時表示を求めるが未実装 | PLAN §9.2 Q1 |
 | 本家への還元 | PR #974 へのコメント、AssetsV2・太さの新しい PR | PLAN §9.2 Q3 |
 | knowledge-base への distill | PLAN §12 の「候補」4件が未 distill | PLAN §12 |
-| R-009 Wrap Text の表示 | 作業中に WISHLIST に追記された新しい要望。未着手 | PLAN §7.3・§9.2 Q4・Q5 |
+| R-009 の実画面での確認 | オフスクリーンの描画では確認済み。`GridCraft Dev.app` で利用者が確かめる。他の書体で Excel と行の間隔が合うかは未確認 | PLAN §6・§8.5 |

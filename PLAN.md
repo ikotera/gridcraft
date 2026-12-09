@@ -1,8 +1,8 @@
 # GridCraft（ikotera フォーク）計画書（PLAN）
 
 - 作成日: 2026-12-09（作業の開始は 2026-11-15。経緯は [ikotera/handover.md](ikotera/handover.md)）
-- 状態: S0 完了。S1（R-009: 行の高さと Wrap Text の表示を Excel に合わせる）に着手（2026-12-10）
-- 現在の版: ikotera-v0.1.0（§10。本家の版 `Cargo.toml`（2026-12-09 時点で 0.20.0）は触らない）
+- 状態: S1 完了（2026-12-10。R-009: 行の高さと Wrap Text の表示を Excel に合わせた）。次は未計画（§8.2 の候補）
+- 現在の版: ikotera-v0.2.0（§10。本家の版 `Cargo.toml`（2026-12-09 時点で 0.20.0）は触らない）
 - 参照アプリ: macOS の書体の扱い（Font Book・Pages・Numbers のフォントメニュー）。表計算としての参照は本家の方針どおり Microsoft Excel
 - 参考実装: 本家 [storytold/gridcraft](https://github.com/storytold/gridcraft)（MIT OR Apache-2.0）
 
@@ -68,6 +68,7 @@
 
 | 項目 | 参照 | このフォーク | 状態 |
 |---|---|---|---|
+| 折り返しの行の間隔・行の高さ | Excel（利用者が撮った画面。§8.5） | インストール済みの書体は OS/2 の Windows の ascent＋descent を1行とし、行の高さを実際の折り返しの行数で合わせる | 完了（S1） |
 | フォントの一覧 | Pages・Numbers のフォントメニュー（インストール済みの書体をすべて並べる） | リボンの Font 欄に、インストール済みのファミリーを英語名（日本語名）で並べ、日本語名でも絞り込める | 完了（S0） |
 | 太さの選択 | CSS Fonts の太さの照合 | 標準＝400 に最も近い太さ、太字＝700 以上で最も近い太さ | 完了（S0） |
 | 版の表示位置 | ― | `Info.plist` の `GridCraftForkVersion` だけ。画面には未表示（§9.2 Q1） | 未決 |
@@ -98,6 +99,15 @@
 - 決定理由: 本家の挙動を実物とコードで確かめた（[ikotera/handover.md](ikotera/handover.md) の経緯）。
 - 受け入れる欠点と対策: 走査で約1 GB を読む（約2秒、裏のスレッド）→ §8.2 の候補 C3。Hiragino Sans の標準は W4（macOS の慣習は W3）→ §9.2 Q2。
 
+### 4.4 行の高さと折り返しの表示（S1）
+
+- 決定:
+  1. インストール済みの書体（バインドされた役割）で折り返すセルは、1行の高さを書体の OS/2 の `usWinAscent`＋`usWinDescent`（egui の描く字の ascent・descent より小さければそちら）とし、行をその間隔で上から積む（`fonts::LineMetrics`・`grid::cell_paint::LineBox`）。行が見えるかは、その行の箱が行に収まるかで決める。内蔵の書体（代わりの書体で描くもの）は本家のまま。
+  2. 行の高さの自動調整は、UI が `Session::text_layout`（`CellTextLayout`）で、描くときと同じ幅・書体で折り返した行数と 1. の高さを渡す。行の高さ＝行数 ×（1行の高さを切り上げた値と本家の1行の行の高さの大きい方）。UI の無い CLI・MCP は本家の見積もりのまま。
+  3. インストール済みの書体はブックを開いた後にバインドされるので、書体の組が入れ替わって有効になった後に、開いている各ブックの折り返しの行を1回だけ測り直す（`Session::refit_wrapped_rows`）。高さが本家の見積もりと一致する行（GridCraft が書いた高さ、または開くときの見積もり）は上下どちらにも合わせ、それ以外（Excel が書いた高さ等）は伸ばすだけ。取り消しの段を作らず、保存済みのブックを未保存にしない。
+- 決定理由: §8.5 の結果。指揮役の方針（`docProps/app.xml` の Application が GridCraft のブックだけ縮める）は、本家の試験が「他のアプリのブック」を GridCraft の書き出し（Application=GridCraft）で作っているため、`open_never_shrinks_taller_auto_rows` 等を壊す。そこで「本家の見積もりで再現できる高さか」で見分ける形にした（xlsx の読み込みは変えていない）。
+- 受け入れる欠点と対策: 測り直しは取り消しの履歴の外なので、その後に「元に戻す」と前の高さの写しに戻ることがある → 書体の組が変わったときだけ起きる。見積もりと偶然同じ高さを Excel が書いていた行は、測った高さに置き換わる → 測った高さは描く行数に合うので、表示は崩れない。1回の測り直しで描画と同じ組版をする回数は 20,000 セルまで（超えた分は本家の見積もり）。
+
 ---
 
 ## 5. 安全策
@@ -121,6 +131,8 @@
 | `Osaka` を指定すると英字が等幅になる（推測: 同名を持つ OsakaMono が選ばれている） | `fonts::faces_named` の結果を単体テストか control channel で確かめる |
 | 走査を足したことによる起動直後の CPU・メモリの増え方（ファイルを読む時間だけを測った値しか無い） | `footprint`・`ps` で走査中と後を測る |
 | 公式版（0.19.1）にも走査の不具合があるか（推測: ある） | 公式版で Zapfino 等を指定して描画を見る |
+| S1: Excel の折り返しの行の間隔が OS/2 の Windows の ascent＋descent に合うのは、比べた1書体（UD新ゴコンデ80）だけ（他の書体は推測） | 利用者にヒラギノ・游ゴシック等の折り返しのセルを Excel で撮ってもらい、行の高さを比べる |
+| S1: CLI・MCP（UI の無い経路）では、日本語の折り返しの行数を本家の見積もりが1行多く数えうる | `gridcraft-cli` で同じブックを開いて保存し、行の ht を見る |
 
 ---
 
@@ -147,7 +159,7 @@
 | R-006 | 意図せず太字になる不具合の修正 | 高 | 完了 | S0 | 同上。OS/2 の太さと CSS の照合 |
 | R-007 | 新しいプロジェクトとして管理 | 高 | 完了 | S0 | 非公開リポジトリ `ikotera/gridcraft` |
 | R-008 | お勧めの方針（ブランチ＋merge）へ移行し、引継書を作る | 高 | 完了 | S0 | [ikotera/handover.md](ikotera/handover.md) |
-| R-009 | 同じファイルを Excel と GridCraft で開いたときの表示の違い（行間の空白など）を Excel に合わせる。特に Wrap Text で、セル B20・D9 などが2行になるべきところ1行しか表示されない不具合 | 高 | 計画済 | S1 | 2026-12-10 に原文が更新された（「行間の空白」、B20 が追加、比較の画面が2枚に）。対象のブックと画面は §8.5。本家の規則でコードを書くエージェントは Excel を操作しない（AGENTS.md 23。§9.2 Q5） |
+| R-009 | 同じファイルを Excel と GridCraft で開いたときの表示の違い（行間の空白など）を Excel に合わせる。特に Wrap Text で、セル B20・D9 などが2行になるべきところ1行しか表示されない不具合 | 高 | 完了 | S1 | ikotera-v0.2.0。対象のブックで1行の行が 18pt、D9・B20 等が 36pt に2行とも表示（§8.5 の結果）。アプリの実画面での確認は利用者に依頼（オフスクリーンの描画で確認済み）。本家の規則でコードを書くエージェントは Excel を操作しない（AGENTS.md 23。§9.2 Q5） |
 
 ---
 
@@ -162,6 +174,8 @@ GridCraft/                       本家のワークスペースそのまま（Ca
 ├── crates/ui-egui/src/fonts.rs  フォントの走査・太さ・一覧（独自の修正の中心）
 ├── crates/ui-egui/src/app/fonts.rs     走査の開始
 ├── crates/ui-egui/src/ribbon/home.rs   Font 欄の一覧
+├── crates/ui-egui/src/grid/cell_paint.rs・quadrant.rs  折り返しの行の間隔（S1）
+├── crates/engine/src/cmd.rs・io.rs     行の高さの自動調整と書体のバインド後の測り直し（S1）
 ├── PLAN.md・WISHLIST.md         このフォークの計画と要望
 └── ikotera/                     フォーク固有のファイル（update.sh・handover.md）
 ```
@@ -173,7 +187,7 @@ GridCraft/                       本家のワークスペースそのまま（Ca
 | Step | 内容 | 主な要望 | 完了条件 | 版 |
 |---|---|---|---|---|
 | S0 | フォーク化（ブランチ＋merge）、更新スクリプト、フォントの修正3件、PLAN・引継書 | R-001〜R-008 | 単体テスト・clippy が通り、`GridCraft Dev.app` で日本語フォントの表示・一覧・太さを確かめた【完了】 | ikotera-v0.1.0 |
-| S1 | 行の高さの自動の見積もりと Wrap Text の描画を Excel に合わせる（§8.5） | R-009 | 対象のブックで、B20・D9 が2行で全部読め、1行の行が Excel 並みに詰まる | ikotera-v0.2.0（予定） |
+| S1 | 行の高さの自動の見積もりと Wrap Text の描画を Excel に合わせる（§4.4・§8.5） | R-009 | 対象のブックで、B20・D9 が2行で全部読め、1行の行が Excel 並みに詰まる【完了。オフスクリーンの描画で確認】 | ikotera-v0.2.0 |
 | C1（候補） | Windows の日本語フォント名（游ゴシック・ＭＳ Ｐゴシック・メイリオ等）を macOS の書体に対応付ける | ― | 日本語名を持つ xlsx が意図した書体で描画される | 未計画 |
 | C2（候補） | `Osaka` が等幅の書体で描画される件の確認と修正 | ― | §6 | 未計画 |
 | C3（候補） | 走査の省資源化（name・OS/2 の表だけを読む。今は1ファイルを丸ごと読み、AssetsV2 だけで約1 GB） | ― | 走査の時間と読み込み量を §11 で比べる | 未計画 |
@@ -197,6 +211,43 @@ GridCraft/                       本家のワークスペースそのまま（Ca
 - ブックは GridCraft で保存されたもの（`docProps/app.xml` の Application が GridCraft）。行 2〜8 等は `ht="33.75"`、行 4・9・16・20 は `ht="48"` で、どれも `customHeight` が無い。これらは GridCraft が保存時に自動の見積もりで書いた高さ（推測ではなく式から逆算: 12pt の折り返しセルで 2 行＝45px＝33.75pt、3 行＝64px＝48pt）。
 - 違い1（行間の空白）: Excel は `customHeight` の無い行を開くときに計算し直し、1行の行を既定の高さ近くまで縮める（画面の比較から。行 2〜8 と既定の行 18 が同じ高さ）。GridCraft は開くときの自動調整が「伸ばすだけ」（`open_never_shrinks_taller_auto_rows` 等の本家の試験）で、保存した高さが残る。さらに見積もり（`crates/engine/src/cmd.rs` の `wrapped_line_count` と `cmd/format/sizes.rs` の `approx_text_width`）が日本語の行を Excel より1行多く数えている（推測: 全角を 1em とし、列の幅から 6px しか引かない等）。
 - 違い2（2行目が見えない）: 上詰めの折り返しは、セルに収まりきる行だけを描く（`crates/ui-egui/src/grid/quadrant.rs` の `wrapped_text_clip`）。D9 は行の高さ 64px に対して、書体（A-OTF UD Shin Go Con80 Pr6）の1行の高さと上の余白の合計が大きく、2行目がわずかに収まらず描かれない（画面では2行目の字の上端が点のように見える）。Excel は同じ書体で、それより低い行に2行を描いている。
+
+#### 結果（2026-12-10、S1 の実装）
+
+原因（実測・計算。推測は明記）:
+
+| 項目 | 値 | 出所 |
+|---|---|---|
+| 書体（Con80 Pr6 R）の hhea | ascent 880・descent −120・lineGap 1000（1000 単位/em） | フォントの表を読んだ |
+| 同じ書体の OS/2 | usWinAscent 1168・usWinDescent 324（計 1.492 em）。全角の字幅 800（0.8 em） | 同上 |
+| egui の1行（12pt＝16px） | ascent＋descent＋lineGap＝2.0 em＝32px。行間の空き 16px が各行の下に付く | epaint の `font_face.rs`（`row_height`） |
+| D9 の2行に要る高さ（直す前） | 上の余白 1.5px＋32px×2＝65.5px ＞ 行 64px → 2行目は描かれない | 計算と画像（before） |
+| 本家の見積もり | 全角を 1 em、行の高さ＝⌈16×1.22×行数＋5⌉。0.8 em の書体で1行に収まる文を2行と数え、1行の行を 45px、2行の行を 64px にした（保存された ht の 33.75pt・48pt と一致） | `cmd.rs` の式 |
+| 開くときの調整 | 伸ばすだけなので、保存された 45px・64px が残った | `io.rs` |
+| Excel の画面 | 1行の行 ≈ 50 物理px、2行の行（9・16・20）≈ 98〜102 物理px（比 2.0）。1行の行は既定の 18pt の行と同じ。12pt の行の間隔が 18pt＝1.5 em で、Windows の ascent＋descent（1.492 em）に合う | `image.png` の帯の境目を数えた。Excel の式そのものは未確認（推測） |
+
+変えたこと（§4.4）:
+
+- `crates/ui-egui/src/fonts.rs`: バインドした書体ごとに OS/2 の Windows の ascent・descent（`LineMetrics`）を記録。
+- `crates/ui-egui/src/grid/cell_paint.rs`・`quadrant.rs`: インストール済みの書体の折り返しを、その高さの行箱（`LineBox`、物理画素に切り下げ）で上から積み、収まる行箱だけを描く（`place_wrapped`）。内蔵の書体は本家のまま。
+- `crates/engine/src/lib.rs`・`cmd.rs`: `CellTextLayout`（UI が折り返しの行数と1行の高さを答える）と `Session::text_layout`。行の自動調整は答えがあればそれを使う（1回の調整で 20,000 セルまで）。
+- `crates/engine/src/io.rs`・`lib.rs`: `Session::refit_wrapped_rows`（書体のバインド後の測り直し。見積もりどおりの高さの行は上下に、他は伸ばすだけ。取り消しの段なし・未保存にしない）。`crates/ui-egui/src/app/fonts.rs` が書体の組が有効になった後に各ブックへ1回呼ぶ。
+- 本家の `wrapped_line_count`・`approx_text_width` は変えていない。変えると、以前の GridCraft が保存した高さ（今回のブックの 45px・64px）が「見積もりどおりの高さ」と見分けられなくなり、縮められないため。CLI・MCP では本家の見積もりのまま（日本語の行を1行多く数える問題は残る。§6）。
+
+確かめた数値（オフスクリーンの描画 `snapshot --scale 2`、シートの拡大 120%×表示の倍率 0.8＝0.96。物理px は 2 倍）:
+
+| 行 | 直す前 | 直した後 | Excel（`image.png`） |
+|---|---|---|---|
+| 1行の行（2〜8・10〜15・17〜19） | 45px（帯 86 物理px） | 24px＝18pt（帯 44〜49 物理px） | 18pt（既定の行と同じ高さ） |
+| 行 4 | 64px（帯 124 物理px） | 24px | 1行 |
+| 行 9・16・20 | 64px | 48px＝36pt（帯 92〜94 物理px）。D9・B20・G16 は2行とも表示 | 2行。1行の行の2倍 |
+| D9 の2行目 | 描かれない | 描かれる | 描かれる |
+
+確認（2026-12-10）: `cargo test -p gridcraft-engine` は lib 1295 passed・1 ignored ほか全部 ok、`cargo test -p gridcraft-ui-egui --lib` は 439 passed、`cargo clippy -p gridcraft-ui-egui --all-targets --no-deps -- -D warnings` は通過、`cargo xtask layers` は「OK: 19 crates, no layering violations」。`cargo clippy -p gridcraft-engine …` は本家の `crates/engine/src/cmd/sheet.rs:809` の既存の指摘（`nonminimal_bool`、このフォークは触っていない）1件で止まる（§8.4 の xlsx と同じ種類。直さない）。`cargo xtask ci` の他の検査（wasm・assets 等）は流していない。
+
+試験（足したもの。どれも直す前のコードでは API が無く通らない）: engine `wrapped_rows_fit_the_lines_the_front_end_lays_out`・`refitting_lays_out_rows_that_hold_only_the_estimate_and_only_grows_others`、ui-egui `grid::tests::wrapped_lines_spaced_by_a_line_box_all_show_in_a_row_of_that_many_boxes`・`fonts::tests::bound_faces_carry_their_excel_line_box`。本家の試験は変えていない。
+
+未確認: `GridCraft Dev.app` の実画面での確認（オフスクリーンの描画は同じ `SheetApp` の処理を通るが、利用者の画面での確認はしていない）。他の書体（ヒラギノ・游ゴシック等）で Excel の行の間隔と合うか。
 
 ---
 
@@ -232,6 +283,7 @@ GridCraft/                       本家のワークスペースそのまま（Ca
 | 版 | 日付 | 内容 |
 |---|---|---|
 | ikotera-v0.1.0 | 2026-12-09 | S0: フォーク化、更新スクリプト、フォントの修正3件（本家 `4d18aaad`＝0.20.0 の上） |
+| ikotera-v0.2.0 | 2026-12-10 | S1（R-009）: インストール済みの書体の折り返しを Excel の行の間隔で描き、行の高さを実際の折り返しで合わせる・書体のバインド後に測り直す |
 
 ---
 
@@ -254,6 +306,8 @@ GridCraft/                       本家のワークスペースそのまま（Ca
 | 2026-11-15 | AssetsV2 のフォントを全部読む時間 | 約140ファイル・約1 GB（64 MiB 超は除外）、`cat` で読み捨て | 1.8〜2.0 秒（ファイルを読む時間だけ。走査そのものは未計測） |
 | 2026-12-09 | `GridCraft Dev.app` の大きさ | craft-fonts を組み込んだ aarch64 版 | 133 MB（公式の Universal 版は 172 MB） |
 | 2026-12-09 | 本家の版が上がった後の更新（0.19.1 → 0.20.0、ほぼ全体の再ビルド） | `gridcraft-update` の全工程 | 10分46秒（release のビルドは 10分16秒）。上限 5 分は本家の変更が少ないときの目安で、版の更新を含む回は超える |
+| 2026-12-10 | オフスクリーンの描画 `snapshot`（release） | 初回（examples の release は未ビルド）／engine と ui-egui を変えた後 | 25分07秒／8分00秒 |
+| 2026-12-10 | 試験のビルドと実行 | `cargo test -p gridcraft-engine --lib`（絞り込み）／`cargo test -p gridcraft-ui-egui --lib`（絞り込み）、dev のほぼ初回 | 10分42秒／23分21秒（実行はどちらも 1 秒未満） |
 
 ---
 
@@ -266,6 +320,8 @@ GridCraft/                       本家のワークスペースそのまま（Ca
 | 2026-11-15 | ビルド時だけ当てるパッチファイルの方式は、本家の変更で黙って当たらなくなり、修正が抜けたままビルド・入れ替えされる（実際に起きた）。中断で当たったまま残ることもある。ブランチ＋merge にして、衝突したら止める方が安全 | S0・R-008 | 候補 |
 | 2026-11-15 | macOS の `ls` は日本語のファイル名を NFD で出すので、NFC の文字列で `grep` すると一致しない（`ヒラギノ` が見つからない）。`iconv -f UTF-8-MAC -t UTF-8` を通すか `find -iname` を使う | S0 | 候補 |
 | 2026-12-09 | 本家 0.20.0 から、control channel の `ui.screenshot` などの保存先は automation の書き込み先（既定 `~/Documents/ArtCraft/Agents/GridCraft`）の中に限られる。外のパスは `automation path rejected` で拒まれる | S0 | 対象外（GridCraft 固有。引継書 §5.3 に反映） |
+| 2026-12-10 | egui（CSS と同じ）の1行は ascent＋descent＋lineGap。モリサワの A-OTF 等の日本語書体は hhea の lineGap が 1 em あり、1行が 2 em になる。Excel の行の間隔は OS/2 の Windows の ascent＋descent（この書体で 1.49 em）に合う（比べたのは1書体） | S1・R-009 | 候補 |
+| 2026-12-10 | 書体を後から読み込むアプリでは、ファイルを開いた時点の行の高さの見積もりが書体を知らない。書体が有効になった後に1回測り直す。保存された高さが「自分の見積もり」か否かは、ファイルの作成アプリ名ではなく、自分の見積もりで再現できるかで見分ける（作成アプリ名は試験用の他社ファイルも自前の書き出しで作るため当てにならない） | S1・R-009 | 候補 |
 | 2026-11-15 | egui のアプリは、本家の control channel（`gridcraft-cli send <port> engine.execute …`・`ui.screenshot`）でセルに文字と書体を入れて撮れば、利用者の画面を使わずにフォントの描画を比べられる | S0 | 対象外（GridCraft 固有） |
 
 ---
@@ -277,3 +333,4 @@ GridCraft/                       本家のワークスペースそのまま（Ca
 | 2026-12-09 | 初版作成（パッチファイル方式から、非公開リポジトリ＋ブランチ＋merge の方式へ移行） |
 | 2026-12-09 | R-009 を転記。本家 0.20.0 での確認と計測を追記 |
 | 2026-12-10 | R-009 の原文の更新を転記。原因を調べ S1 を計画（§8.5） |
+| 2026-12-10 | S1 を実装（§4.4・§8.5 の結果）。ikotera-v0.2.0 |
