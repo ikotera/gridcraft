@@ -164,6 +164,95 @@ pub(crate) fn galley_baseline_bounds(galley: &egui::Galley) -> (f32, f32) {
     first.zip(last).unwrap_or((0.0, galley.size().y))
 }
 
+/// Wrapped lines of an installed face spaced as Excel spaces them ([`crate::fonts::LineMetrics`]),
+/// at a painted size: each line a box `height` tall, its baseline `ascent` below the box's top.
+/// The lines start at the top of the cell (Excel's line box already holds the room above the
+/// glyphs), so a row fitted to n such lines shows all n.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LineBox {
+    pub(crate) height: f32,
+    pub(crate) ascent: f32,
+}
+
+impl LineBox {
+    /// The line box of `m` at font size `size` (points) on a screen of `ppp` pixels per point. The
+    /// height is rounded down to whole pixels: egui puts each row on the pixel grid, and lines
+    /// rounded up would push the last line of a row fitted to them out of the row.
+    pub(crate) fn new(m: crate::fonts::LineMetrics, size: f32, ppp: f32) -> Self {
+        let ppp = ppp.max(0.01);
+        let height = ((m.height() * size * ppp).floor() / ppp).max(1.0 / ppp);
+        Self { height, ascent: m.ascent * size }
+    }
+
+    /// Spaces `job`'s lines by the line box of the installed face `font` is drawn in (see
+    /// [`crate::fonts::LineMetrics`]) and returns it, or leaves egui's spacing and returns `None`
+    /// when a substitute draws the font.
+    pub(crate) fn apply(job: &mut egui::text::LayoutJob, font: &gridcraft_engine::model::Font, size: f32, ppp: f32) -> Option<Self> {
+        let lb = Self::new(crate::fonts::line_metrics(&font.name, font.bold, font.italic)?, size, ppp);
+        for section in &mut job.sections {
+            section.format.line_height = Some(lb.height);
+        }
+        Some(lb)
+    }
+
+    /// Where the first of `lines` lines starts in `rect` for vertical alignment `valign`. Like the
+    /// other wrapped text, lines taller than the row overflow upward (Bottom) or both ways
+    /// (Center), and the cell's clip trims them.
+    pub(crate) fn block_top(&self, valign: VAlign, rect: Rect, lines: usize) -> f32 {
+        let h = self.height * lines as f32;
+        match valign {
+            VAlign::Top => rect.top(),
+            VAlign::Center | VAlign::Justify | VAlign::Distributed => rect.top() + (rect.height() - h) / 2.0,
+            VAlign::Bottom => rect.bottom() - h,
+        }
+    }
+}
+
+/// The engine's [`gridcraft_engine::CellTextLayout`] over egui: wrapped cell text in an installed
+/// face, laid out at the width and in the face the grid paints it with, and spaced by its
+/// [`LineBox`], so a row AutoFit fits shows every line the grid draws. Fonts drawn by a substitute
+/// answer `None`. Takes the Context's font lock (see `theme::cell_text_width`).
+pub struct CellLayout {
+    ctx: egui::Context,
+}
+
+impl CellLayout {
+    pub fn new(ctx: egui::Context) -> Self {
+        Self { ctx }
+    }
+}
+
+impl gridcraft_engine::CellTextLayout for CellLayout {
+    fn line_height(&self, font: &gridcraft_engine::model::Font) -> Option<f32> {
+        crate::fonts::line_metrics(&font.name, font.bold, font.italic).map(|m| m.height() * font.size * 96.0 / 72.0)
+    }
+
+    fn wrapped_lines(&self, text: &str, font: &gridcraft_engine::model::Font, width: f32) -> Option<usize> {
+        self.line_height(font)?;
+        let id = FontId::new(font.size * 96.0 / 72.0, theme::cell_family(&font.name, font.bold, font.italic));
+        let slant = font.italic && crate::fonts::is_slanted(&font.name, font.bold);
+        self.ctx.fonts_mut(|f| {
+            f.families()
+                .contains(&id.family)
+                .then(|| f.layout_job(cell_job(text.to_owned(), id.clone(), Color32::PLACEHOLDER, width.max(1.0), slant)).rows.len())
+        })
+    }
+}
+
+/// How far below the top of its row the primary font's baseline sits, the same in every row of
+/// a galley whose rows share one line height. `None` when no row holds a glyph of the primary font.
+pub(crate) fn galley_row_baseline(galley: &egui::Galley) -> Option<f32> {
+    galley.rows.iter().find_map(|row| {
+        row.glyphs
+            .iter()
+            .find(|glyph| {
+                glyph.font_face_align == egui::epaint::text::FallbackAlign::Baseline
+                    || (glyph.font_face_ascent == glyph.font_ascent && glyph.font_face_height == glyph.font_height)
+            })
+            .map(|glyph| glyph.pos.y)
+    })
+}
+
 pub(crate) fn cell_text_y(valign: VAlign, rect: Rect, gh: f32, z: f32) -> f32 {
     let y_top = wrapped_cell_text_y(VAlign::Top, rect, gh, z);
     wrapped_cell_text_y(valign, rect, gh, z).max(y_top)

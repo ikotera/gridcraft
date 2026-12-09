@@ -280,6 +280,45 @@ fn galley_baseline_bounds_keeps_centered_only_rows() {
     }
 }
 
+/// A face whose own line (egui's: ascent, descent and line gap) is taller than the line Excel
+/// spaces it by shows all its wrapped lines in a row fitted to that many Excel lines (R-009: the
+/// second line of a two-line cell was left out of a row tall enough for both in Excel).
+#[test]
+fn wrapped_lines_spaced_by_a_line_box_all_show_in_a_row_of_that_many_boxes() {
+    use super::cell_paint::{LineBox, galley_row_baseline};
+    use super::quadrant::place_wrapped;
+    let ctx = egui::Context::default();
+    let mut output = ctx.run_ui(Default::default(), |_| {});
+    output.textures_delta.clear();
+    let font = egui::FontId::proportional(16.0);
+    let layout = |line_height: Option<f32>| {
+        let mut job = egui::text::LayoutJob::simple("first\nsecond".into(), font.clone(), Color32::BLACK, 200.0);
+        for s in &mut job.sections {
+            s.format.line_height = line_height;
+        }
+        ctx.fonts_mut(|f| f.layout_job(job))
+    };
+    let natural = layout(None);
+    let own_line = natural.rows[0].rect().height();
+    // An Excel line four fifths of the face's own, its baseline where egui puts it.
+    let ascent = galley_row_baseline(&natural).expect("a baseline");
+    let lb = LineBox::new(crate::fonts::LineMetrics { ascent: ascent / 16.0, descent: (0.8 * own_line - ascent) / 16.0 }, 16.0, 2.0);
+    assert!(lb.height < own_line, "the test needs an Excel line shorter than the face's own");
+    let rect = Rect::from_min_size(pos2(10.0, 30.0), vec2(100.0, 2.0 * lb.height));
+    let painter = egui::Painter::new(ctx.clone(), egui::LayerId::background(), Rect::EVERYTHING);
+
+    let (_, clip) = place_wrapped(&painter, rect, &natural, VAlign::Top, None, 1.0);
+    assert!(clip.bottom() < rect.bottom(), "spaced by its own line the second line does not fit");
+
+    let spaced = layout(Some(lb.height));
+    let (y, clip) = place_wrapped(&painter, rect, &spaced, VAlign::Top, Some(&lb), 1.0);
+    assert_eq!(clip.bottom(), rect.bottom(), "both lines show");
+    let first = y + galley_row_baseline(&spaced).expect("a baseline");
+    assert!((first - (rect.top() + lb.ascent)).abs() < 0.01, "the first baseline sits its line box's ascent below the top");
+    let second = y + spaced.rows[1].pos.y + galley_row_baseline(&spaced).expect("a baseline");
+    assert!((second - first - lb.height).abs() < 0.01, "lines are one line box apart");
+}
+
 #[test]
 fn cell_text_y_moves_monotonically_when_the_text_fits() {
     let rect_std = Rect::from_min_max(pos2(0.0, 0.0), pos2(100.0, 20.0));

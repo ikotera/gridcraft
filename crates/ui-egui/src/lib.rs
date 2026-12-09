@@ -323,6 +323,9 @@ pub struct SheetApp {
     /// Set while a font-set change is pending activation: skip this frame's paint, like the
     /// startup `fonts_ready` gate (egui applies new definitions at the next pass).
     fonts_rebind: bool,
+    /// Open workbooks (by uid) whose wrapped rows were re-fitted with the current font set (see
+    /// `Session::refit_wrapped_rows`); emptied when the set changes.
+    rows_refit: std::collections::HashSet<u64>,
     /// Han face order the installed fonts were built with; a language switch rebuilds the fonts
     /// only when it changes this (see `theme::HanOrder`).
     fonts_han: Option<theme::HanOrder>,

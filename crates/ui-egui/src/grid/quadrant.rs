@@ -1,7 +1,7 @@
 use super::active_row::paint_active_row;
 use super::cell_paint::{
-    Look, MergedArea, cell_job, cell_text_y, center_across_end, col32, display_text, galley_baseline_bounds, look, merged_edges, paint_border,
-    paint_cell_galley, paint_cf_icon, painted_halign, rotated_text_pos, shrink_font, wrapped_cell_text_y,
+    LineBox, Look, MergedArea, cell_job, cell_text_y, center_across_end, col32, display_text, galley_baseline_bounds, galley_row_baseline, look,
+    merged_edges, paint_border, paint_cell_galley, paint_cf_icon, painted_halign, rotated_text_pos, shrink_font, wrapped_cell_text_y,
 };
 use super::geo::Geo;
 use super::tables::{filter_button_rect, paint_filter_button};
@@ -73,6 +73,8 @@ fn mirror_shape(shape: &mut egui::Shape, axis: f32) {
 ///
 /// Preserve the cell and viewport clip when every line fits. Otherwise,
 /// exclude overflowing lines while retaining the visible fitting lines.
+/// `y` is where the galley's rows start: its paint position, or for lines
+/// spaced by a [`LineBox`] the top of their first box.
 fn wrapped_text_clip(p: &Painter, rect: Rect, galley: &egui::Galley, y: f32, valign: VAlign) -> Rect {
     let mut clip = rect.intersect(p.clip_rect());
     if valign != VAlign::Top {
@@ -93,6 +95,26 @@ fn wrapped_text_clip(p: &Painter, rect: Rect, galley: &egui::Galley, y: f32, val
 
     clip
 }
+
+/// Where a wrapped cell's galley is painted (its top `y`) and the clip that keeps only the
+/// lines it shows. Lines spaced by a [`LineBox`] (an installed face, laid out with that line
+/// height) stack from the top of their block, baseline `ascent` into each box, and a line shows
+/// when its box fits; other text keeps the shared insets of [`wrapped_cell_text_y`].
+pub(super) fn place_wrapped(p: &Painter, rect: Rect, galley: &egui::Galley, valign: VAlign, lines: Option<&LineBox>, z: f32) -> (f32, Rect) {
+    match lines {
+        Some(lb) => {
+            let top = lb.block_top(valign, rect, galley.rows.len());
+            let y = top + lb.ascent - galley_row_baseline(galley).unwrap_or(lb.ascent);
+            (y, wrapped_text_clip(p, rect, galley, top, valign))
+        }
+        None => {
+            let (text_top, text_bottom) = galley_baseline_bounds(galley);
+            let y = wrapped_cell_text_y(valign, rect, text_bottom - text_top, z) - text_top;
+            (y, wrapped_text_clip(p, rect, galley, y, valign))
+        }
+    }
+}
+
 pub(crate) struct QuadrantPaint<'a> {
     pub(crate) painter: &'a Painter,
     pub(crate) geo: &'a Geo,
@@ -388,6 +410,7 @@ fn paint_cell(q: &QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<CfLo
     if !rotated && (st.align.wrap || st.align.h == HAlign::Justify) {
         let wrap_w = (rect.width() - 2.0 * pad - indent).max(4.0);
         let mut job = cell_job(text.clone(), font.clone(), color, wrap_w, slant);
+        let lines = LineBox::apply(&mut job, &st.font, size, ppp);
         job.direction = direction;
         job.halign_min_is_start = false;
         job.halign = match painted_halign(halign, geo.rtl) {
@@ -401,9 +424,7 @@ fn paint_cell(q: &QuadrantPaint<'_>, painted: &(CellRef, Rect, Look, Option<CfLo
             HAlign::Right => rect.right() - pad - galley.rect.right(),
             _ => text_left + pad + indent - galley.rect.left(),
         };
-        let (text_top, text_bottom) = galley_baseline_bounds(&galley);
-        let y = wrapped_cell_text_y(st.align.v, *rect, text_bottom - text_top, z) - text_top;
-        let text_clip = wrapped_text_clip(p, *rect, &galley, y, st.align.v);
+        let (y, text_clip) = place_wrapped(p, *rect, &galley, st.align.v, lines.as_ref(), z);
         paint_cell_galley(&p.with_clip_rect(text_clip), pos2(x, y), galley, color, bold_dx(size));
         return;
     }

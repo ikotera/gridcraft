@@ -41,6 +41,7 @@ mod selection;
 mod show;
 mod tables;
 
+pub use cell_paint::CellLayout;
 pub(crate) use cell_paint::paint_border;
 #[cfg(test)]
 pub(crate) use cell_paint::{cell_text_y, rotated_text_pos, wrapped_cell_text_y};

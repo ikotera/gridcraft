@@ -40,13 +40,27 @@ impl SheetApp {
             .fold((0u64, 0u64), |(uid, rev), d| (uid.wrapping_mul(31).wrapping_add(d.uid), rev.wrapping_mul(31).wrapping_add(d.revision)))
     }
 
-    /// Installs the text-width closure once, on the first frame.
+    /// Installs the text-width closure and the wrapped-text layout once, on the first frame.
     pub(super) fn ensure_text_width(&mut self, ctx: &egui::Context) {
+        if self.session.text_layout.is_none() {
+            self.session.text_layout = Some(std::sync::Arc::new(crate::grid::CellLayout::new(ctx.clone())));
+        }
         if self.session.text_width.is_some() {
             return;
         }
         let ctx = ctx.clone();
         self.session.text_width = Some(std::sync::Arc::new(move |text, font, exact| theme::cell_text_width(&ctx, text, font, exact)));
+    }
+
+    /// Re-fits, once per font set, the wrapped rows of each open workbook in the installed fonts
+    /// the set binds: they open (and may have been fitted since) before those fonts are bound, so
+    /// their heights were only the engine's estimate. Only while the active set is settled.
+    fn refit_wrapped_rows(&mut self) {
+        let uids: Vec<u64> = self.session.documents().iter().map(|d| d.uid).filter(|u| !self.rows_refit.contains(u)).collect();
+        for uid in uids {
+            self.rows_refit.insert(uid);
+            self.session.refit_wrapped_rows(uid);
+        }
     }
 
     /// Applies the font gates: a language Han-order change, startup/prepared fonts and workbook
@@ -65,9 +79,13 @@ impl SheetApp {
         } else if self.fonts_rebind {
             // A font-set change made last frame is active now.
             self.fonts_rebind = false;
+            self.rows_refit.clear();
             self.chart_cache.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
         } else if !defer_font_change && !self.prepared_fonts && fonts::scan_done() {
             self.rebind_workbook_fonts(ctx);
+            if !self.fonts_rebind {
+                self.refit_wrapped_rows();
+            }
         }
     }
 

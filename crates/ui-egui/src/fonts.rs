@@ -468,6 +468,8 @@ pub fn bind_faces(fonts: &mut egui::FontDefinitions, family: &str, faces: &[Face
             drawn.get_or_insert(face);
         }
         let Some(drawn) = drawn else { continue };
+        let metrics = fonts.font_data.get(&face_key(drawn)).and_then(|fd| face_line_metrics((*fd.font).as_ref(), fd.index));
+        set_line_metrics(&role, metrics);
         // Imitate what the drawn face lacks: italic when it is upright; bold when it is the family's
         // plain face (the family has no bold of its own, or the bold file couldn't be read).
         let own_bold = pick_face(faces, false, italic).is_none_or(|plain| face_key(plain) != face_key(primary));
@@ -531,6 +533,78 @@ pub fn is_slanted(family: &str, bold: bool) -> bool {
 /// Does bold text in this installed family have to be thickened when drawn (no face of its own)?
 pub fn is_emboldened(family: &str, italic: bool) -> bool {
     is_synthetic(&role_key(family, true, italic), BOLD)
+}
+
+/// Where an installed face puts its lines, as Excel spaces wrapped text: the OS/2 table's Windows
+/// ascent and descent, in ems. In the face compared so far Excel's lines match that box, not the
+/// typographic line egui draws (ascent + descent + line gap). The two differ most in Japanese
+/// faces that carry a whole em of line gap: A-OTF UD Shin Go Con80 Pr6 is 2.0 em a line in egui
+/// but 1.49 em by its Windows metrics, and Excel shows its 12pt wrapped lines 18pt (1.5 em) apart.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LineMetrics {
+    /// Room above the baseline, in ems.
+    pub ascent: f32,
+    /// Room below the baseline, in ems.
+    pub descent: f32,
+}
+
+impl LineMetrics {
+    /// One line's height in ems.
+    pub fn height(&self) -> f32 {
+        self.ascent + self.descent
+    }
+}
+
+/// A line box more than this many ems tall is taken for damaged metrics, not a design.
+const MAX_LINE_EMS: f32 = 4.0;
+
+/// The [`LineMetrics`] of face `index` in `data`: the Windows ascent and descent, never less than
+/// the ascent and descent egui draws the glyphs with, so a line box always holds its glyphs.
+/// `None` for a face without a usable OS/2 or `head` table. Damaged data yields `None`, never a
+/// panic.
+pub(crate) fn face_line_metrics(data: &[u8], index: u32) -> Option<LineMetrics> {
+    use skrifa::MetadataProvider;
+    use skrifa::raw::TableProvider;
+    let font = skrifa::FontRef::from_index(data, index).ok()?;
+    let upem = f32::from(font.head().ok()?.units_per_em());
+    if upem <= 0.0 {
+        return None;
+    }
+    let os2 = font.os2().ok()?;
+    let drawn = font.metrics(skrifa::instance::Size::unscaled(), skrifa::instance::LocationRef::default());
+    let ascent = f32::from(os2.us_win_ascent()).max(drawn.ascent) / upem;
+    let descent = f32::from(os2.us_win_descent()).max(-drawn.descent) / upem;
+    let m = LineMetrics { ascent, descent };
+    (m.ascent.is_finite() && m.descent.is_finite() && m.height() > 0.0 && m.height() <= MAX_LINE_EMS).then_some(m)
+}
+
+/// The line metrics of each bound role's drawn face, by role key.
+static LINE_METRICS: OnceLock<std::sync::RwLock<std::collections::HashMap<String, LineMetrics>>> = OnceLock::new();
+
+fn line_metrics_map() -> &'static std::sync::RwLock<std::collections::HashMap<String, LineMetrics>> {
+    LINE_METRICS.get_or_init(|| std::sync::RwLock::new(std::collections::HashMap::new()))
+}
+
+fn set_line_metrics(role: &str, metrics: Option<LineMetrics>) {
+    let mut map = line_metrics_map().write().unwrap_or_else(|e| e.into_inner());
+    match metrics {
+        Some(m) => {
+            map.insert(role.to_string(), m);
+        }
+        None => {
+            map.remove(role);
+        }
+    }
+}
+
+/// The line metrics of the installed face a cell in `family` is drawn with, or `None` when the
+/// family is not bound (a substitute draws it) or its face has no usable metrics.
+pub fn line_metrics(family: &str, bold: bool, italic: bool) -> Option<LineMetrics> {
+    let role = role_key(family, bold, italic);
+    if !is_bound(&role) {
+        return None;
+    }
+    line_metrics_map().read().unwrap_or_else(|e| e.into_inner()).get(&role).copied()
 }
 
 /// Serializes tests that mutate the process-wide bound-family registry.
@@ -678,6 +752,33 @@ mod tests {
         assert!(bind_faces(&mut fonts, "No Such Font", &[]).is_empty());
         std::fs::File::create(&face.path).expect("sparse file").set_len(MAX_FONT_FILE + 1).expect("oversized file");
         assert!(read_font(&face.path).is_none(), "an oversized font is not read");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A bound installed face is spaced by its Excel line box, never shorter than the glyphs it
+    /// holds; a family that isn't bound (a substitute draws it) keeps egui's spacing.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn bound_faces_carry_their_excel_line_box() {
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("gridcraft-fonts-lines-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = dir.join("Ubuntu-Light.ttf");
+        std::fs::write(&path, epaint_default_fonts::UBUNTU_LIGHT).expect("write");
+        let face = Face { family: "Line Box".into(), names: vec!["Line Box".into()], path, index: 0, weight: 400.0, italic: false };
+        assert_eq!(line_metrics("Line Box", false, false), None, "not bound yet");
+        let mut fonts = egui::FontDefinitions::default();
+        set_bound(bind_faces(&mut fonts, "Line Box", std::slice::from_ref(&face)));
+        let m = line_metrics("Line Box", false, false).expect("a bound face has a line box");
+        use skrifa::MetadataProvider;
+        let font = skrifa::FontRef::new(epaint_default_fonts::UBUNTU_LIGHT).expect("font");
+        let drawn = font.metrics(skrifa::instance::Size::unscaled(), skrifa::instance::LocationRef::default());
+        let upem = f32::from(drawn.units_per_em);
+        assert!(m.ascent >= drawn.ascent / upem && m.descent >= -drawn.descent / upem, "the box holds the glyphs egui draws");
+        assert!(line_metrics("Line Box", true, false).is_some(), "every bound role has one");
+        set_bound(Vec::new());
+        assert_eq!(line_metrics("Line Box", false, false), None, "an unbound family keeps egui's line");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
