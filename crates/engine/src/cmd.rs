@@ -398,8 +398,9 @@ pub struct Ctx<'a> {
 }
 
 pub(crate) fn edit<R>(s: &mut Session, f: impl FnOnce(&mut Ctx) -> Result<R>) -> Result<R> {
+    let layout = s.text_layout.clone();
     let d = s.doc_mut()?;
-    commit(d, |cx| {
+    commit_with(d, layout.as_deref(), |cx| {
         let r = f(cx)?;
         crate::tables::auto_expand_tables(cx);
         crate::tables::sync_headers(cx);
@@ -412,6 +413,11 @@ fn wall_clock() -> std::time::Duration {
 }
 
 pub(crate) fn commit<R>(d: &mut DocState, f: impl FnOnce(&mut Ctx) -> Result<R>) -> Result<R> {
+    commit_with(d, None, f)
+}
+
+/// [`commit`], fitting the changed rows with the front end's text layout when there is one.
+fn commit_with<R>(d: &mut DocState, layout: Option<&dyn crate::CellTextLayout>, f: impl FnOnce(&mut Ctx) -> Result<R>) -> Result<R> {
     // `GRIDCRAFT_PROFILE` timing, never on wasm where the clock traps. `elapsed` on the epoch
     // reads the wall clock without the (disallowed) `now`.
     let t0 = if cfg!(target_arch = "wasm32") { None } else { std::env::var_os("GRIDCRAFT_PROFILE").map(|_| wall_clock()) };
@@ -482,6 +488,7 @@ pub(crate) fn commit<R>(d: &mut DocState, f: impl FnOnce(&mut Ctx) -> Result<R>)
     fit_rows.dedup();
     let mut sweep: Option<(usize, MergeSweep)> = None;
     let mut left = MERGE_FIT_WORK;
+    let mut layout = layout.map(LayoutBudget::new);
     for (si, row) in fit_rows {
         if sweep.as_ref().is_none_or(|(at, _)| *at != si) {
             if let Some((_, old)) = &sweep {
@@ -490,7 +497,7 @@ pub(crate) fn commit<R>(d: &mut DocState, f: impl FnOnce(&mut Ctx) -> Result<R>)
             sweep = Some((si, MergeSweep::new(left)));
         }
         if let Some((_, sw)) = sweep.as_mut() {
-            fit_row_height(&mut wb, si, row, sw);
+            fit_row_height_with(&mut wb, si, row, sw, layout.as_mut());
         }
     }
     if let Some(t0) = t0 {
@@ -847,8 +854,42 @@ impl MergeSweep {
     }
 }
 
+/// Most wrapped cells one auto-fit pass lays out with the front end's [`crate::CellTextLayout`];
+/// past it the rest are fitted from the engine's estimate, so a sheet of many wrapped cells never
+/// stalls the pass on text layout.
+pub(crate) const MAX_EXACT_LAYOUTS: usize = 20_000;
+
+/// A front end's text layout with the layouts one auto-fit pass may still ask of it.
+pub(crate) struct LayoutBudget<'a> {
+    layout: &'a dyn crate::CellTextLayout,
+    left: usize,
+}
+
+impl<'a> LayoutBudget<'a> {
+    pub(crate) fn new(layout: &'a dyn crate::CellTextLayout) -> Self {
+        Self { layout, left: MAX_EXACT_LAYOUTS }
+    }
+
+    /// The height of a wrapped cell's text as the front end lays it out: its lines times the
+    /// taller of the front end's line and `line` (the engine's one-line row for the font, which
+    /// keeps Excel's padded single line for fonts whose own lines are shorter). `None` when the
+    /// front end doesn't draw the font itself, or the budget is spent.
+    fn wrapped_height(&mut self, text: &str, font: &gridcraft_model::Font, width: f32, line: f32) -> Option<f32> {
+        let line_h = self.layout.line_height(font).filter(|h| h.is_finite() && *h > 0.0)?;
+        self.left = self.left.checked_sub(1)?;
+        let lines = self.layout.wrapped_lines(text, font, width)?.max(1);
+        Some(lines as f32 * line.max(line_h.ceil()))
+    }
+}
+
 /// [`auto_row_height`] with the sheet's merges taken from `sweep`.
 pub(crate) fn fit_row_height(wb: &mut Workbook, si: usize, row: u32, sweep: &mut MergeSweep) {
+    fit_row_height_with(wb, si, row, sweep, None);
+}
+
+/// [`fit_row_height`], laying wrapped text out with the front end's `layout` when it draws the
+/// cell's font itself.
+pub(crate) fn fit_row_height_with(wb: &mut Workbook, si: usize, row: u32, sweep: &mut MergeSweep, mut layout: Option<&mut LayoutBudget<'_>>) {
     // Out of budget: the row keeps the height it has.
     if sweep.left() == 0 {
         return;
@@ -900,18 +941,30 @@ pub(crate) fn fit_row_height(wb: &mut Workbook, si: usize, row: u32, sweep: &mut
         // already fits a bigger font (21pt rows for 16pt text) would otherwise scale it twice.
         let line = (size * 1.8).round().max(gridcraft_model::DEFAULT_ROW_HEIGHT * size / gridcraft_model::DEFAULT_FONT_SIZE);
         let mut lines = 1.0f32;
+        let mut laid_out: Option<f32> = None;
         if !cell.value.is_empty() || cell.formula.is_some() {
             // Only a wrapping cell is laid out over several lines: each explicit line break
             // starts one, and each line folds at the column width.
             if st.align.wrap {
-                let text = crate::display::cell_text(wb, sh, CellRef::new(row, c));
-                let w = sh.col_width(c).max(1.0) - 6.0;
-                lines = text.lines().map(|l| wrapped_line_count(l, w.max(1.0), size, st.font.bold)).sum::<f32>().max(1.0);
+                let at = CellRef::new(row, c);
+                let text = crate::display::cell_text(wb, sh, at);
+                // The width the grid wraps at: the column less the text's padding (2.5 points a
+                // side), its indent and a filter button.
+                let wrap_w = sh.col_width(c) - sh.filter_button_space(at) - 5.0 - st.align.indent as f32 * 9.0;
+                laid_out = layout.as_mut().and_then(|l| l.wrapped_height(&text, &st.font, wrap_w.max(4.0), line));
+                if laid_out.is_none() {
+                    let w = sh.col_width(c).max(1.0) - 6.0;
+                    lines = text.lines().map(|l| wrapped_line_count(l, w.max(1.0), size, st.font.bold)).sum::<f32>().max(1.0);
+                }
             }
         } else if st.font.size <= gridcraft_model::DEFAULT_FONT_SIZE {
             continue;
         }
-        let h = if lines > 1.0 { (size * 96.0 / 72.0 * 1.22 * lines + 5.0).ceil() } else { line };
+        let h = match laid_out {
+            Some(h) => h,
+            None if lines > 1.0 => (size * 96.0 / 72.0 * 1.22 * lines + 5.0).ceil(),
+            None => line,
+        };
         need = need.max(h.min(546.0));
     }
     let Some(shm) = wb.sheet_mut(si) else { return };

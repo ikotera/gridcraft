@@ -503,6 +503,22 @@ pub enum UiRequest {
 /// the measure takes (egui's: see `theme::cell_text_width` in the UI crate).
 pub type TextWidth = Arc<dyn Fn(&str, &model::Font, bool) -> f32 + Send + Sync>;
 
+/// How a front end lays out wrapped cell text in a font it draws in that font's own face (an
+/// installed font), for row AutoFit. The engine's own estimate knows neither the face's widths (a
+/// condensed Japanese face is 0.8 em a character, not 1) nor its line height, so it can count a
+/// line too many and make every line too short or too tall. Fonts the front end only substitutes
+/// answer `None` and keep the estimate. The same locking rule as [`TextWidth`] applies.
+pub trait CellTextLayout: Send + Sync {
+    /// Height in points (pixels at 100% zoom) of one wrapped line of `font`, as the front end
+    /// spaces the lines it draws, or `None` when it does not draw the font in its own face.
+    fn line_height(&self, font: &model::Font) -> Option<f32>;
+    /// How many lines `text` takes in `font` wrapped at `width` points, as the grid draws it.
+    fn wrapped_lines(&self, text: &str, font: &model::Font, width: f32) -> Option<usize>;
+}
+
+/// A shared [`CellTextLayout`].
+pub type TextLayout = Arc<dyn CellTextLayout>;
+
 #[derive(Default)]
 pub struct Session {
     docs: Vec<DocState>,
@@ -577,6 +593,9 @@ pub struct Session {
     /// Measures cell text for AutoFit Column Width. Without it (CLI, MCP) AutoFit uses
     /// [`cmd::format::approx_text_width`].
     pub text_width: Option<TextWidth>,
+    /// Lays out wrapped cell text for row AutoFit in the fonts the front end draws itself.
+    /// Without it (CLI, MCP) rows are fitted from the engine's estimate.
+    pub text_layout: Option<TextLayout>,
 }
 
 impl Session {
@@ -585,6 +604,22 @@ impl Session {
     }
     pub fn documents(&self) -> &[DocState] {
         &self.docs
+    }
+    /// Re-fits the rows of open workbook `uid` that hold wrapped text in fonts [`Self::text_layout`]
+    /// lays out (see `io::refit_laid_out_rows`), for a front end that has just bound those fonts.
+    /// Like the fit on open, this is not an edit: no undo step, and a saved workbook stays saved.
+    /// Returns whether any row changed.
+    pub fn refit_wrapped_rows(&mut self, uid: u64) -> bool {
+        let Some(layout) = self.text_layout.clone() else { return false };
+        let Some(d) = self.docs.iter_mut().find(|d| d.uid == uid) else { return false };
+        let Some(wb) = io::refit_laid_out_rows(&d.wb, layout.as_ref()) else { return false };
+        let dirty = d.is_dirty();
+        d.wb = Arc::new(wb);
+        if !dirty {
+            d.saved = d.wb.clone();
+        }
+        d.revision += 1;
+        true
     }
     pub fn active_index(&self) -> usize {
         self.active

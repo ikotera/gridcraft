@@ -128,6 +128,66 @@ fn fit_imported_rows(wb: &mut Workbook) {
     }
 }
 
+/// Re-fits the automatic rows that hold wrapped text in a font the front end draws itself, once
+/// its `layout` can lay that font out (an installed font is bound only after the workbook opens,
+/// so the open-time fit above had only the engine's estimate). A row whose height is exactly what
+/// the engine's estimate gives for it holds no more than that estimate — GridCraft wrote it, at
+/// open or on save — so it takes the laid-out height, lower or higher. Any other row (a height
+/// from Excel, say) only grows, as on open. Returns the re-fitted workbook, or `None` when no row
+/// changed.
+pub(crate) fn refit_laid_out_rows(wb: &Workbook, layout: &dyn crate::CellTextLayout) -> Option<Workbook> {
+    let styles: std::collections::HashSet<gridcraft_model::StyleId> =
+        wb.styles.iter().filter(|(_, st)| st.align.wrap && layout.line_height(&st.font).is_some()).map(|(id, _)| id).collect();
+    if styles.is_empty() {
+        return None;
+    }
+    let mut out = wb.clone();
+    let mut changed = false;
+    let mut left = crate::cmd::MERGE_FIT_WORK;
+    let mut budget = crate::cmd::LayoutBudget::new(layout);
+    for si in 0..wb.sheets.len() {
+        let Some(sh) = wb.sheet(si) else { continue };
+        let mut rows: Vec<u32> =
+            sh.cells.iter().filter(|(_, cell)| styles.contains(&cell.style) && !cell.value.is_empty()).map(|(c, _)| c.row).collect();
+        rows.sort_unstable();
+        rows.dedup();
+        let height = |w: &Workbook, row: u32| w.sheet(si).and_then(|sh| sh.rows.get(&row)).and_then(|i| i.size);
+        // Two sweeps over the same rows in ascending order: one for the estimate, one for the layout.
+        let mut estimate_sweep = crate::cmd::MergeSweep::new(left);
+        let mut sweep = crate::cmd::MergeSweep::new(left);
+        let effective = |h: Option<f32>| h.unwrap_or(sh.default_row_height);
+        let entry = |w: &Workbook, row: u32| w.sheet(si).and_then(|sh| sh.rows.get(&row)).cloned();
+        for row in rows {
+            let info = entry(&out, row);
+            let before = info.as_ref().and_then(|i| i.size);
+            // What the engine's estimate makes of the row, then the row as it was.
+            crate::cmd::fit_row_height(&mut out, si, row, &mut estimate_sweep);
+            let ours = (effective(height(&out, row)) - effective(before)).abs() < 0.5;
+            if let Some(sh) = out.sheet_mut(si) {
+                match info {
+                    Some(i) => {
+                        sh.rows.insert(row, i);
+                    }
+                    None => {
+                        sh.rows.remove(&row);
+                    }
+                }
+            }
+            crate::cmd::fit_row_height_with(&mut out, si, row, &mut sweep, Some(&mut budget));
+            let after = height(&out, row);
+            if !ours
+                && effective(before) > effective(after) + 0.5
+                && let Some(sh) = out.sheet_mut(si)
+            {
+                sh.rows.entry(row).or_default().size = before;
+            }
+            changed |= height(&out, row) != before;
+        }
+        left = sweep.left().min(estimate_sweep.left());
+    }
+    changed.then_some(out)
+}
+
 /// What to tell the user when an encrypted workbook can't be decrypted. Never quotes the password.
 fn decrypt_message(name: &str, e: gridcraft_xlsx::DecryptError) -> String {
     match e {

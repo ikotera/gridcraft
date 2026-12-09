@@ -2563,6 +2563,91 @@ fn open_fits_big_font_rows_from_the_font_not_the_sheet_default() {
     assert!((28.0..30.0).contains(&h), "a 16pt row on a 28px-default sheet opens at about 28px, got {h}");
 }
 
+/// The font [`CondensedFace`] draws in its own face.
+const CONDENSED: &str = "Test Condensed Gothic";
+
+/// A front end that draws [`CONDENSED`] itself, like an installed condensed Japanese face: every
+/// character 0.8 em wide, lines 1.5 em apart. Other fonts it leaves to the engine's estimate.
+struct CondensedFace;
+
+fn condensed_em(font: &gridcraft_model::Font) -> Option<f32> {
+    (font.name == CONDENSED).then_some(font.size * 96.0 / 72.0)
+}
+
+impl crate::CellTextLayout for CondensedFace {
+    fn line_height(&self, font: &gridcraft_model::Font) -> Option<f32> {
+        condensed_em(font).map(|em| em * 1.5)
+    }
+
+    fn wrapped_lines(&self, text: &str, font: &gridcraft_model::Font, width: f32) -> Option<usize> {
+        let em = condensed_em(font)?;
+        Some(text.split('\n').map(|line| ((line.chars().count() as f32 * 0.8 * em) / width).ceil().max(1.0) as usize).sum())
+    }
+}
+
+/// Ten kana: one line in a 140px column at 0.8 em a character, two at the estimate's 1 em.
+const KANA_10: &str = "あいうえおかきくけこ";
+
+#[test]
+fn wrapped_rows_fit_the_lines_the_front_end_lays_out() {
+    let row_h = |s: &Session, row: u32| s.doc().unwrap().wb.active().unwrap().row_height(row);
+    let mut estimated = s();
+    let mut laid_out = s();
+    laid_out.text_layout = Some(std::sync::Arc::new(CondensedFace));
+    for s in [&mut estimated, &mut laid_out] {
+        s.execute("home.columnWidth", json!({"cols": "B:B", "width": 140})).unwrap();
+        for (cell, text) in [("B2", KANA_10.to_string()), ("B4", KANA_10.repeat(2))] {
+            s.execute("cell.set", json!({"cell": cell, "input": text})).unwrap();
+            s.execute("home.fontName", json!({"range": cell, "name": CONDENSED})).unwrap();
+            s.execute("home.fontSize", json!({"range": cell, "size": 12})).unwrap();
+            s.execute("home.wrapText", json!({"range": cell, "on": true})).unwrap();
+        }
+    }
+    let line = 12.0 * 96.0 / 72.0 * 1.5;
+    let (one, two) = (row_h(&laid_out, 1), row_h(&laid_out, 3));
+    assert!(row_h(&estimated, 1) > one, "the estimate counts a line too many for text that fits on one ({} vs {one})", row_h(&estimated, 1));
+    assert!((line..2.0 * line).contains(&one), "one laid-out line, as tall as the front end spaces it, got {one}");
+    assert!((2.0 * line..3.0 * line).contains(&two), "two laid-out lines both fit, got {two}");
+    assert!(row_h(&estimated, 3) > two, "the estimate's extra line is gone for longer text too");
+}
+
+#[test]
+fn refitting_lays_out_rows_that_hold_only_the_estimate_and_only_grows_others() {
+    // Row 2 has no height in the file (GridCraft saves an estimate it can make again, or none), so
+    // opening sizes it from the estimate; row 4 carries another program's taller height.
+    let bytes = {
+        let mut wb = gridcraft_model::Workbook::new();
+        let wrapped = wb.styles.derive(gridcraft_model::StyleId::DEFAULT, |s| {
+            s.font.name = CONDENSED.into();
+            s.font.size = 12.0;
+            s.align.wrap = true;
+        });
+        let sh = wb.sheet_mut(0).unwrap();
+        sh.cols.entry(1).or_default().set_size(Some(140.0));
+        for row in [1, 3] {
+            sh.set_value(CellRef::new(row, 1), Value::text(KANA_10));
+            sh.set_style(CellRef::new(row, 1), wrapped);
+        }
+        sh.rows.entry(3).or_default().size = Some(60.0);
+        gridcraft_xlsx::write_xlsx(&wb).unwrap()
+    };
+    let mut s = Session::new();
+    s.execute("file.open", json!({"name": "kana.xlsx", "base64": crate::io::base64_encode(&bytes)})).unwrap();
+    let row_h = |s: &Session, row: u32| s.doc().unwrap().wb.active().unwrap().row_height(row);
+    let estimated = row_h(&s, 1);
+    assert_eq!(row_h(&s, 3), 60.0, "opening keeps the taller height");
+    let uid = s.doc().unwrap().uid;
+    assert!(!s.refit_wrapped_rows(uid), "without a front end's layout nothing changes");
+
+    s.text_layout = Some(std::sync::Arc::new(CondensedFace));
+    assert!(s.refit_wrapped_rows(uid));
+    assert!(row_h(&s, 1) < estimated, "the estimate's two lines become the one laid out, got {} from {estimated}", row_h(&s, 1));
+    assert_eq!(row_h(&s, 3), 60.0, "a height the estimate didn't make only grows");
+    let d = s.doc().unwrap();
+    assert!(!d.is_dirty() && d.undo.is_empty(), "re-fitting is not an edit");
+    assert!(!s.refit_wrapped_rows(uid), "a second pass has nothing left to change");
+}
+
 #[test]
 fn tables_and_structured_refs() {
     let mut s = s();
