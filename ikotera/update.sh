@@ -75,7 +75,7 @@ if [ "$SYNC" = 1 ]; then
 !! 本家の取り込みで衝突しました。取り込みは取り消し、何もビルドしていません（入っているアプリは前の版のまま）。
    衝突を直すには:
      cd "$DIR" && git merge main
-     （衝突したファイルを直して git add → git commit → テスト → git push origin $WORK）
+     （衝突したファイルを直して git add → git commit → テスト → git push origin ${WORK}）
    直したら、もう一度このスクリプトを実行してください。衝突の直し方は ikotera/handover.md の「本家の取り込み」を参照。
 EOF
       exit 1
@@ -106,7 +106,7 @@ git -C "$FONTS" checkout -q --detach "$FONTS_REF"
 # ---- build: 本家の packaging/macos/package.sh（簡易署名, この Mac の CPU 向け） -------------------
 ARCH="$(uname -m)"
 [ "$ARCH" = arm64 ] && ARCH=aarch64
-echo "==> build: package.sh --arch $ARCH（$(g describe --tags --always --match 'ikotera-v*')）"
+echo "==> build: package.sh --arch ${ARCH}（$(g describe --tags --always --match 'ikotera-v*')）"
 CRAFT_FONTS_DIR="$FONTS" CRAFT_FONTS_REQUIRED=1 "$DIR/packaging/macos/package.sh" --arch "$ARCH"
 APP="$DIR/target/macos-package/GridCraft.app"
 echo "==> 完了: $APP"
@@ -141,7 +141,7 @@ if [ "$INSTALL" = 1 ]; then
   ditto "$STAGE/GridCraft Dev.app" "$DEST"
   rm -rf "$STAGE"
   /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$DEST" || true
-  echo "==> install: $DEST（$(g describe --tags --always --match 'ikotera-v*')）"
+  echo "==> install: ${DEST}（$(g describe --tags --always --match 'ikotera-v*')）"
 fi
 
 if [ "$RUN" = 1 ]; then
