@@ -30,7 +30,7 @@
 | リモート | `origin` = `https://github.com/ikotera/gridcraft.git`（push 先）、`upstream` = `https://github.com/storytold/gridcraft.git`（取得のみ。push 先は `DISABLED`） |
 | 更新スクリプト本体 | [ikotera/update.sh](update.sh) |
 | 入口のコマンド | `~/.local/bin/gridcraft-update` → `~/Github/dotfiles/bin/gridcraft-update.sh`（クローンが無ければ作ってから `ikotera/update.sh` を呼ぶ） |
-| craft-fonts | `~/Github/craft-fonts`（本家の `release.yml` の `craft-fonts-ref` の版に固定して使う。読むだけ） |
+| craft-fonts | `~/Github/_external/craft-fonts`（本家の `release.yml` の `craft-fonts-ref` の版に固定して使う。読むだけ） |
 | ビルドの成果物 | `target/macos-package/GridCraft.app`、CLI は `target/aarch64-apple-darwin/release/gridcraft-cli`、DMG は `dist/release/` |
 | 設定・ログ（公式版と共通） | `~/Library/Application Support/GridCraft/`（ログは `logs/gridcraft.log`） |
 

@@ -9,7 +9,7 @@
 #   --run         最後にアプリを起動する（--run より後ろの引数はアプリへ渡す）
 # 環境変数:
 #   GRIDCRAFT_DIR    フォークのクローン先（既定: このスクリプトの1つ上のフォルダ）
-#   CRAFT_FONTS_DIR  craft-fonts のクローン先（既定: ~/Github/craft-fonts）
+#   CRAFT_FONTS_DIR  craft-fonts のクローン先（既定: ~/Github/_external/craft-fonts）
 #
 # ブランチの役割:
 #   main          本家 upstream/main の写し。早送りでだけ更新し、コミットしない
@@ -19,7 +19,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$(readlink "$0" || echo "$0")")" && pwd)"
 DIR="${GRIDCRAFT_DIR:-$(cd "$HERE/.." && pwd)}"
 FONTS_URL="https://github.com/storytold/craft-fonts.git"
-FONTS="${CRAFT_FONTS_DIR:-$HOME/Github/craft-fonts}"
+FONTS="${CRAFT_FONTS_DIR:-$HOME/Github/_external/craft-fonts}"
 WORK=ikotera/main
 DEST="/Applications/GridCraft Dev.app"
 DEV_ID="ai.storyteller.gridcraft.dev"
