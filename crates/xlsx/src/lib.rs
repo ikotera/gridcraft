@@ -17,6 +17,7 @@ mod chartex;
 mod controls;
 mod crypto;
 mod csv;
+mod decode;
 mod drawing;
 mod extlist;
 mod feature_bags;
@@ -48,7 +49,8 @@ use gridcraft_core::DateSystem;
 use gridcraft_model::Workbook;
 
 pub use crypto::{DecryptError, check_encryption, decrypt};
-pub use csv::{MAX_CSV_BYTES, decode_text, read_csv, read_csv_with_report, write_csv, write_csv_limited, write_csv_with_min_columns, write_tsv};
+pub use csv::{MAX_CSV_BYTES, read_csv, read_csv_with_report, write_csv, write_csv_limited, write_csv_with_min_columns, write_tsv};
+pub use decode::decode_text;
 pub use ods::read_ods;
 pub use package::MAX_PART;
 pub use passthrough::rebase_links;

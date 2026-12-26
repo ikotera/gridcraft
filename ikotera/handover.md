@@ -1,6 +1,6 @@
 # 引継書: GridCraft の ikotera フォーク
 
-- 更新日: 2026-12-10
+- 更新日: 2026-12-26
 - 対象: このリポジトリ（[ikotera/gridcraft](https://github.com/ikotera/gridcraft)、非公開）で作業するエージェントと利用者
 - 計画の正本は [PLAN.md](../PLAN.md)、要望の原文は [WISHLIST.md](../WISHLIST.md)。本書は経緯・手順・注意点をまとめた補助の文書で、食い違ったら PLAN.md を正とする
 
@@ -16,8 +16,8 @@
 
 | 項目 | 状態 |
 |---|---|
-| 版 | `ikotera-v0.2.0`（本家 0.20.0 の main の上。S0 のフォントの修正と S1 の行の高さ・折り返しの修正） |
-| 独自の修正 | ① インストール済みフォントの走査を開始（`f9bc61e5`）② AssetsV2 のフォント・Font 欄の一覧・太さの照合（`d1d656d8`）③ 折り返しの行の間隔を Excel に合わせ、行の高さを実際の折り返しで合わせる（S1、PLAN §4.4）。一覧は `git log --oneline --no-merges main..ikotera/main` |
+| 版 | `ikotera-v0.3.0`（本家 0.20.0 の main の上。S0 のフォントの修正、S1 の行の高さ・折り返しの修正、S2 の Shift_JIS の読み込み） |
+| 独自の修正 | ① インストール済みフォントの走査を開始（`f9bc61e5`）② AssetsV2 のフォント・Font 欄の一覧・太さの照合（`d1d656d8`）③ 折り返しの行の間隔を Excel に合わせ、行の高さを実際の折り返しで合わせる（S1、PLAN §4.4）④ BOM の無い Shift_JIS(CP932) の CSV・テキストを読む（S2、PLAN §4.5。`crates/xlsx/src/decode.rs`）。一覧は `git log --oneline --no-merges main..ikotera/main` |
 | 入っているアプリ | `/Applications/GridCraft Dev.app`（フォーク版、ad-hoc 署名、ID `ai.storyteller.gridcraft.dev`）と `/Applications/GridCraft.app`（公式配布版。触らない） |
 | 本家の状況 | 走査の不具合は本家 issue #3032・PR #974（2026-10-13 作成、未マージ、本家の main と衝突中）。AssetsV2 と太さの問題は本家に報告が無い |
 | 次の作業 | R-009 を `GridCraft Dev.app` の実画面で利用者に確かめてもらう。ほかの候補は PLAN §8.2 の C1〜C5 と §6 |
@@ -110,7 +110,7 @@ $CLI send 7979 ui.screenshot "{\"path\":\"$HOME/Documents/ArtCraft/Agents/GridCr
 ステップを終えたら PLAN §8.2・§10 を更新して commit し、タグを付けて push する。
 
 ```bash
-git tag -a ikotera-v0.2.0 -m "S1: …"
+git tag -a ikotera-v0.3.0 -m "S2: …"
 git push origin ikotera/main --follow-tags
 ```
 
@@ -139,6 +139,8 @@ git push origin ikotera/main --follow-tags
 ### 2026-12-10
 
 9. **R-009（S1）**: 原因は2つ（事実）。① egui は1行を ascent＋descent＋lineGap で積み、UD新ゴコンデ80 は lineGap が 1 em あるため 12pt の1行が 32px になり、64px の行に2行目が収まらなかった。② 本家の行の高さの見積もりは全角を 1 em と数え（この書体は 0.8 em）、1行に収まる文を2行と数えていた。インストール済みの書体の折り返しを OS/2 の Windows の ascent＋descent で積み、行の高さを UI の実際の折り返しで合わせ、書体のバインド後に1回測り直すようにした（PLAN §4.4・§8.5）。オフスクリーンの描画で、1行の行が 18pt、D9・B20 が 36pt に2行とも表示されることを確かめた。
+
+10. **R-010（S2）**: 原因は外部 crate `craft-csv` の `decode_text` に CP932 が無いこと（BOM → UTF-8/16、他は Windows-1252/1256）。`gridcraft-xlsx` に自前の `decode_text` を置き、Shift_JIS らしい根拠がある場合だけ encoding_rs で読み、他は `craft-csv` に任せた（PLAN §4.5）。実データの銀行明細（CP932）は Python の cp932 復号と全文一致。保存は UTF-8（BOM なし）のまま。8 桁の日付が `2E+07` になる件は、既定の列幅と文字幅の問題と推測し未修正（PLAN §8.6）。
 
 ## 7. 注意点
 

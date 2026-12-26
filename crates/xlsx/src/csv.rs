@@ -14,7 +14,9 @@ use crate::{CsvOptions, IoError, ReadReport};
 /// The largest CSV or tab-separated file written (bytes).
 pub const MAX_CSV_BYTES: usize = 512 << 20;
 
-pub use craft_csv::{decode_text, sniff_delimiter};
+use craft_csv::sniff_delimiter;
+
+use crate::decode::decode_text;
 
 /// Excel's `sep=` line: a first line `sep=` plus one character names the delimiter and isn't data.
 /// Returns the delimiter it names (`None`: the line names none, so nothing is split) and the bytes
